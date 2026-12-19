@@ -43,10 +43,20 @@ async def search_papers(topic: str, limit: int = 10):
             work.get("abstract_inverted_index")
         )
 
+        best_location = work.get("best_oa_location") or {}
+        pdf_url = best_location.get("pdf_url")
+
+        if not pdf_url:
+            for location in work.get("locations", []):
+                if location.get("is_oa") and location.get("pdf_url"):
+                    pdf_url = location.get("pdf_url")
+                    break
+
         papers.append({
             "id": work.get("id"),
             "title": work.get("title"),
             "abstract": abstract,
+            "pdf_url": pdf_url,
             "publication_year": work.get("publication_year"),
             "doi": work.get("doi"),
             "authors": [
