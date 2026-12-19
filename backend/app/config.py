@@ -63,6 +63,19 @@ class Settings(BaseSettings):
     VERIFY_MAX_EVIDENCE_CHARS: int = Field(default=16000, ge=1000, le=100000)
     VERIFY_MAX_OUTPUT_TOKENS: int = Field(default=4096, ge=512, le=8192)
 
+    # Cross-paper contradiction, research gaps & workflow configuration (Phase 4)
+    CONTRADICTION_MAX_PASSAGES: int = Field(default=8, ge=2, le=16)
+    CONTRADICTION_MAX_PAIRS: int = Field(default=5, ge=1, le=10)
+    CONTRADICTION_MIN_RELEVANCE_SCORE: float = Field(default=0.50, ge=-1.0, le=1.0)
+    GAPS_MAX_PASSAGES: int = Field(default=12, ge=2, le=20)
+    GAPS_MAX_COUNT: int = Field(default=6, ge=1, le=10)
+    GAPS_MIN_RELEVANCE_SCORE: float = Field(default=0.45, ge=-1.0, le=1.0)
+    ANALYSIS_MAX_EVIDENCE_CHARS: int = Field(default=16000, ge=1000, le=100000)
+    ANALYSIS_MAX_OUTPUT_TOKENS: int = Field(default=4096, ge=512, le=8192)
+    WORKFLOW_MAX_PAPERS: int = Field(default=3, ge=1, le=5)
+    WORKFLOW_MAX_STAGE_RETRIES: int = Field(default=1, ge=0, le=2)
+    WORKFLOW_TIMEOUT_SECONDS: float = Field(default=120.0, gt=0)
+
     @field_validator("PDF_STORAGE_DIR", "VECTOR_DB_PATH", mode="before")
     @classmethod
     def _resolve_paths(cls, value: str | Path) -> Path:

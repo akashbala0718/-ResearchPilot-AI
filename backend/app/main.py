@@ -1,6 +1,12 @@
 from fastapi import Depends, FastAPI, HTTPException, Query
 import httpx
 
+from app.analysis_service import (
+    ContradictionService,
+    ResearchGapService,
+    build_default_contradiction_service,
+    build_default_research_gap_service,
+)
 from app.embedding_service import (
     EmbeddingConfigurationError,
     EmbeddingProviderError,
@@ -17,17 +23,27 @@ from app.rag_service import RAGService, build_default_rag_service
 from app.research_service import search_papers
 from app.retrieval_service import RetrievalService, build_default_retrieval_service
 from app.schemas import (
+    ContradictionRequest,
+    ContradictionResponse,
     RAGQuestionRequest,
     RAGQuestionResponse,
+    ResearchGapRequest,
+    ResearchGapResponse,
     RetrievalSearchRequest,
     RetrievalSearchResponse,
     VerificationRequest,
     VerificationResponse,
+    WorkflowRequest,
+    WorkflowResponse,
 )
 from app.vector_store import IndexMismatchError, VectorStoreError
 from app.verification_service import (
     VerificationService,
     build_default_verification_service,
+)
+from app.workflow_service import (
+    ResearchWorkflowService,
+    build_default_workflow_service,
 )
 
 app = FastAPI(
@@ -84,6 +100,66 @@ def get_verification_service() -> VerificationService:
         raise HTTPException(
             status_code=503,
             detail="Verification service is not properly configured.",
+        )
+    except VectorStoreError:
+        raise HTTPException(
+            status_code=500,
+            detail="Vector store encountered an error during initialization.",
+        )
+
+
+def get_contradiction_service() -> ContradictionService:
+    try:
+        return build_default_contradiction_service()
+    except (
+        EmbeddingConfigurationError,
+        LLMConfigurationError,
+        NotImplementedError,
+        ValueError,
+    ):
+        raise HTTPException(
+            status_code=503,
+            detail="Contradiction analysis service is not properly configured.",
+        )
+    except VectorStoreError:
+        raise HTTPException(
+            status_code=500,
+            detail="Vector store encountered an error during initialization.",
+        )
+
+
+def get_research_gap_service() -> ResearchGapService:
+    try:
+        return build_default_research_gap_service()
+    except (
+        EmbeddingConfigurationError,
+        LLMConfigurationError,
+        NotImplementedError,
+        ValueError,
+    ):
+        raise HTTPException(
+            status_code=503,
+            detail="Research gap service is not properly configured.",
+        )
+    except VectorStoreError:
+        raise HTTPException(
+            status_code=500,
+            detail="Vector store encountered an error during initialization.",
+        )
+
+
+def get_workflow_service() -> ResearchWorkflowService:
+    try:
+        return build_default_workflow_service()
+    except (
+        EmbeddingConfigurationError,
+        LLMConfigurationError,
+        NotImplementedError,
+        ValueError,
+    ):
+        raise HTTPException(
+            status_code=503,
+            detail="Research workflow service is not properly configured.",
         )
     except VectorStoreError:
         raise HTTPException(
@@ -253,4 +329,136 @@ def research_verify(
         raise HTTPException(
             status_code=500,
             detail="Vector store encountered an error during verification.",
+        )
+
+
+@app.post("/research/contradictions", response_model=ContradictionResponse)
+def research_contradictions(
+    request: ContradictionRequest,
+    service: ContradictionService = Depends(get_contradiction_service),
+):
+    try:
+        return service.detect_contradictions(
+            topic=request.topic,
+            max_passages=request.max_passages,
+            max_pairs=request.max_pairs,
+            paper_ids=request.paper_ids,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except (EmbeddingConfigurationError, LLMConfigurationError):
+        raise HTTPException(
+            status_code=503,
+            detail="Contradiction analysis providers are not configured.",
+        )
+    except (EmbeddingQuotaError, LLMQuotaError):
+        raise HTTPException(
+            status_code=429,
+            detail="Provider quota or rate limit exceeded.",
+        )
+    except IndexMismatchError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except (
+        EmbeddingValidationError,
+        EmbeddingProviderError,
+        LLMValidationError,
+        LLMProviderError,
+    ):
+        raise HTTPException(
+            status_code=502,
+            detail="Upstream provider failed during contradiction analysis.",
+        )
+    except VectorStoreError:
+        raise HTTPException(
+            status_code=500,
+            detail="Vector store encountered an error during contradiction analysis.",
+        )
+
+
+@app.post("/research/gaps", response_model=ResearchGapResponse)
+def research_gaps(
+    request: ResearchGapRequest,
+    service: ResearchGapService = Depends(get_research_gap_service),
+):
+    try:
+        return service.identify_gaps(
+            topic=request.topic,
+            max_passages=request.max_passages,
+            max_gaps=request.max_gaps,
+            paper_ids=request.paper_ids,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except (EmbeddingConfigurationError, LLMConfigurationError):
+        raise HTTPException(
+            status_code=503,
+            detail="Research gap providers are not configured.",
+        )
+    except (EmbeddingQuotaError, LLMQuotaError):
+        raise HTTPException(
+            status_code=429,
+            detail="Provider quota or rate limit exceeded.",
+        )
+    except IndexMismatchError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except (
+        EmbeddingValidationError,
+        EmbeddingProviderError,
+        LLMValidationError,
+        LLMProviderError,
+    ):
+        raise HTTPException(
+            status_code=502,
+            detail="Upstream provider failed during research gap analysis.",
+        )
+    except VectorStoreError:
+        raise HTTPException(
+            status_code=500,
+            detail="Vector store encountered an error during research gap analysis.",
+        )
+
+
+@app.post("/research/investigate", response_model=WorkflowResponse)
+def research_investigate(
+    request: WorkflowRequest,
+    service: ResearchWorkflowService = Depends(get_workflow_service),
+):
+    try:
+        return service.run(
+            question=request.question,
+            max_papers=request.max_papers,
+            skip_discovery=request.skip_discovery,
+            include_contradictions=request.include_contradictions,
+            include_gaps=request.include_gaps,
+            verify_claims=request.verify_claims,
+            max_claims=request.max_claims,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except (EmbeddingConfigurationError, LLMConfigurationError):
+        raise HTTPException(
+            status_code=503,
+            detail="Research workflow providers are not configured.",
+        )
+    except (EmbeddingQuotaError, LLMQuotaError):
+        raise HTTPException(
+            status_code=429,
+            detail="Provider quota or rate limit exceeded.",
+        )
+    except IndexMismatchError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except (
+        EmbeddingValidationError,
+        EmbeddingProviderError,
+        LLMValidationError,
+        LLMProviderError,
+    ):
+        raise HTTPException(
+            status_code=502,
+            detail="Upstream provider failed during workflow execution.",
+        )
+    except VectorStoreError:
+        raise HTTPException(
+            status_code=500,
+            detail="Vector store encountered an error during workflow execution.",
         )

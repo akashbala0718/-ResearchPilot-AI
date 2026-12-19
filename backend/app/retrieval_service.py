@@ -132,6 +132,7 @@ class RetrievalService:
         top_k: int = 5,
         min_score: Optional[float] = None,
         paper_id: Optional[str] = None,
+        paper_ids: Optional[Sequence[str]] = None,
     ) -> RetrievalSearchResponse:
         """Retrieve the most semantically relevant stored chunks for a query."""
         cleaned_query = (query or "").strip()
@@ -170,6 +171,7 @@ class RetrievalService:
             top_k=top_k,
             min_score=min_score,
             paper_id=paper_id,
+            paper_ids=paper_ids,
         )
 
         return RetrievalSearchResponse(

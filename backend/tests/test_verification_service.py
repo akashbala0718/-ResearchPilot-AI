@@ -20,7 +20,7 @@ from app.schemas import (
     LLMSupportingQuote,
 )
 from app.vector_store import SQLiteVectorStore
-from app.verification_service import VerificationService, _compute_confidence
+from app.verification_service import VerificationService, _compute_confidence, _verify_quote
 
 
 class _FakeEmbeddingProvider(EmbeddingProvider):
@@ -558,3 +558,84 @@ def test_confidence_contradictory_and_partially_supporting_evidence():
     assert "1 distinct supporting paper(s)" in p_rationale
     assert p_level == "moderate"
     assert p_score <= 0.72
+
+
+def test_verify_quote_exact_match():
+    source = "FLARE did not provide significant gains on ELI5."
+    excerpt, verified, dropped = _verify_quote(
+        "did not provide significant gains",
+        source,
+    )
+    assert verified is True
+    assert dropped is False
+    assert excerpt == "did not provide significant gains"
+
+
+def test_verify_quote_handles_pdf_line_break_hyphenation():
+    raw_pdf_source = (
+        "Due to issues men-\ntioned such as difficulties of evalua- tion "
+        "and interleaving gen- eration with long-\nform QA tasks."
+    )
+
+    # Flattened and newline hyphenation for split single words
+    excerpt_1, verified_1, dropped_1 = _verify_quote(
+        "issues mentioned such as difficulties of evaluation",
+        raw_pdf_source,
+    )
+    assert verified_1 is True
+    assert dropped_1 is False
+    assert excerpt_1 == "issues mentioned such as difficulties of evaluation"
+
+    # Compound word split across line break keeps its hyphen
+    excerpt_2, verified_2, dropped_2 = _verify_quote(
+        "interleaving generation with long-form QA tasks",
+        raw_pdf_source,
+    )
+    assert verified_2 is True
+    assert dropped_2 is False
+    assert excerpt_2 == "interleaving generation with long-form QA tasks"
+
+    # Soft hyphen artifact removed deterministically
+    excerpt_3, verified_3, dropped_3 = _verify_quote(
+        "adaptive retrieval",
+        "adap\u00adtive retrieval",
+    )
+    assert verified_3 is True
+    assert dropped_3 is False
+    assert excerpt_3 == "adaptive retrieval"
+
+
+def test_verify_quote_handles_whitespace_and_newline_differences():
+    source = "Both methods\n\n  can\teffectively\nreflect   information needs."
+    excerpt, verified, dropped = _verify_quote(
+        "both methods can effectively reflect information needs.",
+        source,
+    )
+    assert verified is True
+    assert dropped is False
+    assert excerpt == "both methods can effectively reflect information needs."
+
+
+def test_verify_quote_handles_unicode_dash_and_quote_punctuation():
+    source = "We evaluate “single\u2011time” retrieval — comparing end\u2013to\u2013end \u2018FLARE\u2019 latency."
+    quote = 'We evaluate "single-time" retrieval - comparing end-to-end \'FLARE\' latency.'
+    excerpt, verified, dropped = _verify_quote(quote, source)
+    assert verified is True
+    assert dropped is False
+    assert excerpt == quote
+
+
+@pytest.mark.parametrize(
+    "fabricated_quote",
+    [
+        "FLARE provided significant gains on ELI5.",
+        "FLARE always outperforms single-time retrieval on dialogue datasets.",
+        "single time retrieval",  # must NOT drop an unspaced compound hyphen
+    ],
+)
+def test_verify_quote_rejects_fabricated_or_altered_quotes(fabricated_quote):
+    source = "FLARE did not provide significant gains on ELI5 using single-time retrieval."
+    excerpt, verified, dropped = _verify_quote(fabricated_quote, source)
+    assert verified is False
+    assert dropped is True
+    assert excerpt is None

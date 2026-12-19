@@ -378,3 +378,305 @@ class VerificationResponse(BaseModel):
     llm_model: Optional[str] = None
     embedding_model: str
     methodology_note: str
+
+
+# ---------------------------------------------------------------------------
+# Phase 4 — Cross-Paper Contradictions, Candidate Research Gaps & Workflow
+# ---------------------------------------------------------------------------
+
+AnalysisStatus = Literal["analyzed", "insufficient_evidence"]
+LimitationType = Literal["author_limitation", "future_work"]
+GapOrigin = Literal["author_stated", "corpus_inferred"]
+GapType = Literal[
+    "author_limitation",
+    "future_work",
+    "underexplored_combination",
+    "missing_comparison",
+]
+GapSupportLevel = Literal["multi_paper", "single_paper", "weak"]
+WorkflowStageName = Literal[
+    "plan",
+    "discover",
+    "select",
+    "ingest",
+    "retrieve",
+    "analyse",
+    "verify",
+    "report",
+]
+StageStatus = Literal["completed", "skipped", "failed"]
+WorkflowStatus = Literal["completed", "partial", "failed"]
+
+
+class PaperSummary(BaseModel):
+    """Compact stored paper reference included in Phase 4 analysis outputs."""
+
+    paper_id: str
+    title: Optional[str] = None
+    publication_year: Optional[int] = None
+    doi: Optional[str] = None
+    landing_page_url: Optional[str] = None
+    pdf_url: Optional[str] = None
+    authors: list[str] = Field(default_factory=list)
+
+
+# --- Internal LLM Schemas (no bibliographic fields) ---
+
+class LLMContradictionSide(BaseModel):
+    chunk_id: str = Field(..., min_length=1)
+    finding: str = Field(..., min_length=1)
+    quote: Optional[str] = None
+
+
+class LLMContradictionPair(BaseModel):
+    conflict_type: ConflictType
+    side_a: LLMContradictionSide
+    side_b: LLMContradictionSide
+    explanation: str = Field(..., min_length=1)
+    comparability_note: str = ""
+    study_contexts: list[LLMStudyContext] = Field(default_factory=list)
+
+
+class LLMCrossPaperContradictions(BaseModel):
+    pairs: list[LLMContradictionPair] = Field(default_factory=list)
+
+
+class LLMExtractedLimitation(BaseModel):
+    chunk_id: str = Field(..., min_length=1)
+    limitation_type: LimitationType
+    statement: str = Field(..., min_length=1)
+    quote: Optional[str] = None
+
+
+class LLMGapEvidenceRef(BaseModel):
+    chunk_id: str = Field(..., min_length=1)
+    evidence_role: Literal["author_limitation", "future_work", "supporting_context"]
+    quote: Optional[str] = None
+
+
+class LLMCandidateGap(BaseModel):
+    title: str = Field(..., min_length=1)
+    description: str = Field(..., min_length=1)
+    gap_type: GapType
+    origin: GapOrigin
+    rationale: str = Field(..., min_length=1)
+    supporting_evidence: list[LLMGapEvidenceRef] = Field(default_factory=list)
+
+
+class LLMResearchGapsOutput(BaseModel):
+    extracted_limitations: list[LLMExtractedLimitation] = Field(default_factory=list)
+    candidate_gaps: list[LLMCandidateGap] = Field(default_factory=list)
+
+
+# --- Public API Schemas: Contradictions ---
+
+class ContradictionSide(BaseModel):
+    chunk_id: str
+    paper_id: str
+    paper_title: Optional[str] = None
+    doi: Optional[str] = None
+    landing_page_url: Optional[str] = None
+    pdf_url: Optional[str] = None
+    publication_year: Optional[int] = None
+    authors: list[str] = Field(default_factory=list)
+    page_number: int = Field(..., ge=1)
+    retrieval_score: float
+    finding: str
+    excerpt: Optional[str] = None
+    excerpt_verified: bool = False
+
+
+class ContradictionPair(BaseModel):
+    pair_id: str
+    conflict_type: ConflictType
+    side_a: ContradictionSide
+    side_b: ContradictionSide
+    explanation: str
+    comparability_note: str = ""
+    comparability_downgraded: bool = False
+    study_context_comparisons: list[StudyContextComparison] = Field(default_factory=list)
+
+
+class ContradictionRequest(BaseModel):
+    topic: str = Field(..., min_length=3, max_length=500)
+    max_passages: int = Field(default=8, ge=2, le=16)
+    max_pairs: int = Field(default=5, ge=1, le=10)
+    paper_ids: Optional[list[str]] = None
+
+    @field_validator("topic")
+    @classmethod
+    def _strip_topic(cls, value: str) -> str:
+        stripped = value.strip()
+        if len(stripped) < 3:
+            raise ValueError("topic must be at least 3 non-whitespace characters.")
+        return stripped
+
+    @field_validator("paper_ids")
+    @classmethod
+    def _clean_paper_ids(cls, value: Optional[list[str]]) -> Optional[list[str]]:
+        if value is None:
+            return None
+        cleaned = [pid.strip() for pid in value if pid and pid.strip()]
+        return cleaned if cleaned else None
+
+
+class ContradictionResponse(BaseModel):
+    topic: str
+    status: AnalysisStatus
+    papers_analyzed: list[PaperSummary] = Field(default_factory=list)
+    contradictions: list[ContradictionPair] = Field(default_factory=list)
+    rejected_same_paper_pairs: int = 0
+    filtered_unverified_evidence: int = 0
+    filtered_unverified_quotes: int = 0
+    llm_calls_made: int = 0
+    llm_model: Optional[str] = None
+    embedding_model: str
+    methodology_note: str
+
+
+# --- Public API Schemas: Research Gaps ---
+
+class CorpusScope(BaseModel):
+    total_indexed_papers: int = 0
+    total_indexed_chunks: int = 0
+    papers_analyzed: list[PaperSummary] = Field(default_factory=list)
+    years_covered: list[int] = Field(default_factory=list)
+
+
+class GapEvidence(BaseModel):
+    chunk_id: str
+    paper_id: str
+    paper_title: Optional[str] = None
+    doi: Optional[str] = None
+    landing_page_url: Optional[str] = None
+    pdf_url: Optional[str] = None
+    publication_year: Optional[int] = None
+    authors: list[str] = Field(default_factory=list)
+    page_number: int = Field(..., ge=1)
+    retrieval_score: float
+    evidence_role: Literal["author_limitation", "future_work", "supporting_context"]
+    excerpt: Optional[str] = None
+    excerpt_verified: bool = False
+
+
+class ExtractedLimitation(BaseModel):
+    limitation_id: str
+    limitation_type: LimitationType
+    statement: str
+    chunk_id: str
+    paper_id: str
+    paper_title: Optional[str] = None
+    doi: Optional[str] = None
+    landing_page_url: Optional[str] = None
+    pdf_url: Optional[str] = None
+    publication_year: Optional[int] = None
+    page_number: int = Field(..., ge=1)
+    retrieval_score: float
+    excerpt: Optional[str] = None
+    excerpt_verified: bool = False
+
+
+class CandidateResearchGap(BaseModel):
+    gap_id: str
+    title: str
+    description: str
+    gap_type: GapType
+    origin: GapOrigin
+    rationale: str
+    scope_label: Literal["corpus_candidate"] = "corpus_candidate"
+    evidence_support_level: GapSupportLevel
+    distinct_supporting_papers: int
+    supporting_evidence: list[GapEvidence]
+
+
+class ResearchGapRequest(BaseModel):
+    topic: str = Field(..., min_length=3, max_length=500)
+    max_passages: int = Field(default=12, ge=2, le=20)
+    max_gaps: int = Field(default=6, ge=1, le=10)
+    paper_ids: Optional[list[str]] = None
+
+    @field_validator("topic")
+    @classmethod
+    def _strip_gap_topic(cls, value: str) -> str:
+        stripped = value.strip()
+        if len(stripped) < 3:
+            raise ValueError("topic must be at least 3 non-whitespace characters.")
+        return stripped
+
+    @field_validator("paper_ids")
+    @classmethod
+    def _clean_gap_paper_ids(cls, value: Optional[list[str]]) -> Optional[list[str]]:
+        if value is None:
+            return None
+        cleaned = [pid.strip() for pid in value if pid and pid.strip()]
+        return cleaned if cleaned else None
+
+
+class ResearchGapResponse(BaseModel):
+    topic: str
+    status: AnalysisStatus
+    corpus_scope: CorpusScope
+    corpus_scope_caveat: str
+    extracted_limitations: list[ExtractedLimitation] = Field(default_factory=list)
+    candidate_gaps: list[CandidateResearchGap] = Field(default_factory=list)
+    filtered_unverified_evidence: int = 0
+    filtered_unverified_quotes: int = 0
+    dropped_ungrounded_gaps: int = 0
+    llm_calls_made: int = 0
+    llm_model: Optional[str] = None
+    embedding_model: str
+    methodology_note: str
+
+
+# --- Public API Schemas: Bounded Workflow ---
+
+class StageEvent(BaseModel):
+    stage: WorkflowStageName
+    status: StageStatus
+    attempts: int = Field(default=0, ge=0)
+    duration_ms: int = Field(default=0, ge=0)
+    message: str = ""
+    error: Optional[str] = None
+
+
+class SkippedPaper(BaseModel):
+    paper_id: Optional[str] = None
+    title: Optional[str] = None
+    reason: str
+
+
+class WorkflowRequest(BaseModel):
+    question: str = Field(..., min_length=5, max_length=2000)
+    max_papers: int = Field(default=3, ge=1, le=5)
+    skip_discovery: bool = False
+    include_contradictions: bool = True
+    include_gaps: bool = True
+    verify_claims: bool = True
+    max_claims: int = Field(default=6, ge=1, le=12)
+
+    @field_validator("question")
+    @classmethod
+    def _strip_wf_question(cls, value: str) -> str:
+        stripped = value.strip()
+        if len(stripped) < 5:
+            raise ValueError("question must be at least 5 non-whitespace characters.")
+        return stripped
+
+
+class WorkflowResponse(BaseModel):
+    question: str
+    status: WorkflowStatus
+    failed_stage: Optional[WorkflowStageName] = None
+    stages: list[StageEvent] = Field(default_factory=list)
+    discovered_papers: list[PaperSummary] = Field(default_factory=list)
+    selected_papers: list[PaperSummary] = Field(default_factory=list)
+    ingested_papers: list[PaperSummary] = Field(default_factory=list)
+    skipped_papers: list[SkippedPaper] = Field(default_factory=list)
+    synthesis: Optional[RAGQuestionResponse] = None
+    verification: Optional[VerificationResponse] = None
+    contradictions: Optional[ContradictionResponse] = None
+    research_gaps: Optional[ResearchGapResponse] = None
+    corpus_caveat: str
+    total_llm_calls: int = 0
+    total_duration_ms: int = 0
+    deadline_note: str

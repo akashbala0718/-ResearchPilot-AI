@@ -76,8 +76,74 @@ _ALL_STATUSES: tuple[SupportStatus, ...] = (
 )
 
 
+_UNICODE_PUNCT_TRANSLATION = str.maketrans(
+    {
+        "\u00ad": "",   # soft hyphen
+        "\u200b": "",   # zero-width space
+        "\ufeff": "",   # BOM
+        "\u2010": "-",  # hyphen
+        "\u2011": "-",  # non-breaking hyphen
+        "\u2012": "-",  # figure dash
+        "\u2013": "-",  # en dash
+        "\u2014": "-",  # em dash
+        "\u2212": "-",  # minus sign
+        "\u2018": "'",  # left single curly quote
+        "\u2019": "'",  # right single curly quote
+        "\u201a": "'",  # single low-9 quote
+        "\u201b": "'",  # single high-reversed-9 quote
+        "\u201c": '"',  # left double curly quote
+        "\u201d": '"',  # right double curly quote
+        "\u201e": '"',  # double low-9 quote
+        "\u201f": '"',  # double high-reversed-9 quote
+    }
+)
+
+
+def _normalize_base(text: str) -> str:
+    """Normalize Unicode dashes/quotes, remove soft hyphens, collapse whitespace, lowercase."""
+    translated = text.translate(_UNICODE_PUNCT_TRANSLATION)
+    return re.sub(r"\s+", " ", translated).strip().lower()
+
+
+_HYPHEN_BREAK_MARKER = "\x00"
+
+
 def _normalize_for_match(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip().lower()
+    """Deterministic match form collapsing PDF line-break hyphenation (e.g. 'evalua- tion')."""
+    base = _normalize_base(text)
+    return re.sub(r"([a-z])-\s+([a-z])", r"\1\2", base)
+
+
+def _match_with_optional_break_hyphen(needle: str, haystack: str) -> bool:
+    """Exact substring match allowing PDF break markers (\\x00) to match '' or '-' only.
+
+    Real unspaced hyphens in source text (e.g. 'single-time') are NOT replaced with
+    markers, so 'single time' never matches 'single-time'.
+    """
+    if not needle:
+        return False
+    n_len = len(needle)
+    h_len = len(haystack)
+
+    for start in range(h_len):
+        i = 0
+        j = start
+        while i < n_len and j < h_len:
+            hc = haystack[j]
+            nc = needle[i]
+            if hc == _HYPHEN_BREAK_MARKER:
+                # A PDF line-break hyphen may either disappear (split word) or stay '-' (compound).
+                if nc == "-":
+                    i += 1
+                j += 1
+            elif hc == nc:
+                i += 1
+                j += 1
+            else:
+                break
+        if i == n_len:
+            return True
+    return False
 
 
 def _escape_text(text: str) -> str:
@@ -158,10 +224,30 @@ def _verify_quote(quote: Optional[str], source_text: str, max_chars: int = 500) 
     if len(cleaned) > max_chars:
         return None, False, True
 
-    norm_quote = _normalize_for_match(cleaned)
-    norm_source = _normalize_for_match(source_text)
-    if norm_quote and norm_quote in norm_source:
+    # Deterministic exact substring checks only (no fuzzy/semantic matching):
+    # 1. Normalized base match handles whitespace, newlines, soft hyphens, Unicode dashes/quotes.
+    # 2. Optional break-hyphen match handles PDF wraps like 'evalua- tion' -> 'evaluation'
+    #    and 'long-\nform' -> 'long-form' even within the same sentence, without altering
+    #    real unspaced hyphens like 'single-time'.
+    base_quote = _normalize_base(cleaned)
+    base_source = _normalize_base(source_text)
+    if base_quote and base_quote in base_source:
         return cleaned, True, False
+
+    marked_source = re.sub(
+        r"([a-z])-\s+([a-z])",
+        rf"\1{_HYPHEN_BREAK_MARKER}\2",
+        base_source,
+    )
+    if base_quote and _HYPHEN_BREAK_MARKER in marked_source:
+        # Also normalize any line-break hyphen artifacts that appear in the quote itself.
+        clean_quote = _normalize_for_match(cleaned)
+        if _match_with_optional_break_hyphen(base_quote, marked_source) or (
+            clean_quote != base_quote
+            and _match_with_optional_break_hyphen(clean_quote, marked_source)
+        ):
+            return cleaned, True, False
+
     return None, False, True
 
 

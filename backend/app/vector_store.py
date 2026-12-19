@@ -95,6 +95,7 @@ class VectorStore(ABC):
         top_k: int = 5,
         min_score: Optional[float] = None,
         paper_id: Optional[str] = None,
+        paper_ids: Optional[Sequence[str]] = None,
     ) -> list[RetrievalResult]:
         """Return top-k semantically similar chunks with full provenance."""
 
@@ -397,6 +398,7 @@ class SQLiteVectorStore(VectorStore):
         top_k: int = 5,
         min_score: Optional[float] = None,
         paper_id: Optional[str] = None,
+        paper_ids: Optional[Sequence[str]] = None,
     ) -> list[RetrievalResult]:
         if top_k < 1:
             raise ValueError("top_k must be at least 1.")
@@ -446,10 +448,20 @@ class SQLiteVectorStore(VectorStore):
                 FROM chunks c
                 LEFT JOIN papers p ON p.paper_id = c.paper_id
             """
+            where_clauses: list[str] = []
             params: list[str] = []
             if paper_id is not None:
-                sql += " WHERE c.paper_id = ?"
+                where_clauses.append("c.paper_id = ?")
                 params.append(paper_id)
+            if paper_ids is not None:
+                cleaned_ids = [pid for pid in paper_ids if pid and pid.strip()]
+                if not cleaned_ids:
+                    return []
+                placeholders = ", ".join("?" for _ in cleaned_ids)
+                where_clauses.append(f"c.paper_id IN ({placeholders})")
+                params.extend(cleaned_ids)
+            if where_clauses:
+                sql += " WHERE " + " AND ".join(where_clauses)
 
             rows = conn.execute(sql, params).fetchall()
 
