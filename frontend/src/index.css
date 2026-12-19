@@ -1,0 +1,94 @@
+@import "tailwindcss";
+
+@theme {
+  /* Warm paper-inspired academic palette */
+  --color-paper: #f7f6f2;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f2f1ec;
+  --color-border: #e2e0d8;
+  --color-border-strong: #cfccc2;
+
+  /* Ink typography scale */
+  --color-ink: #0f172a;
+  --color-ink-secondary: #334155;
+  --color-ink-muted: #64748b;
+
+  /* Brand & semantic accents */
+  --color-indigo-brand: #3730a3;
+  --color-indigo-hover: #312e81;
+  --color-indigo-soft: #eef2ff;
+
+  --color-teal-verified: #0f766e;
+  --color-teal-soft: #f0fdfa;
+  --color-teal-border: #99f6e4;
+
+  --color-supported-text: #047857;
+  --color-supported-bg: #ecfdf5;
+  --color-supported-border: #a7f3d0;
+
+  --color-partial-text: #b45309;
+  --color-partial-bg: #fffbeb;
+  --color-partial-border: #fde68a;
+
+  --color-conflict-text: #be123c;
+  --color-conflict-bg: #fff1f2;
+  --color-conflict-border: #fecdd3;
+
+  --color-insufficient-text: #475569;
+  --color-insufficient-bg: #f1f5f9;
+  --color-insufficient-border: #cbd5e1;
+
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-serif: "Source Serif 4", ui-serif, Georgia, Cambria, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+html,
+body {
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+/* Subtle scholarly scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d6d3ca;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #b8b4a8;
+}
+
+/* Print-ready academic report rules */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-full-width {
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .print-card {
+    border: 1px solid #cbd5e1 !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+}
