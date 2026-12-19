@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -91,3 +91,99 @@ class RetrievalSearchResponse(BaseModel):
     total_indexed_chunks: int
     total_results: int
     results: list[RetrievalResult]
+
+
+AnswerStatus = Literal["answered", "insufficient_evidence"]
+
+
+class EvidenceItem(BaseModel):
+    """Retrieved passage supplied as context for RAG synthesis."""
+
+    chunk_id: str
+    paper_id: str
+    page_number: int = Field(..., ge=1)
+    score: float
+    text: str
+    paper_title: Optional[str] = None
+    doi: Optional[str] = None
+    landing_page_url: Optional[str] = None
+    pdf_url: Optional[str] = None
+    publication_year: Optional[int] = None
+    authors: list[str] = Field(default_factory=list)
+
+
+class Citation(BaseModel):
+    """Application-verified citation populated strictly from stored chunk/paper metadata."""
+
+    chunk_id: str
+    paper_id: str
+    paper_title: Optional[str] = None
+    doi: Optional[str] = None
+    landing_page_url: Optional[str] = None
+    pdf_url: Optional[str] = None
+    publication_year: Optional[int] = None
+    authors: list[str] = Field(default_factory=list)
+    page_number: int = Field(..., ge=1)
+    excerpt: Optional[str] = None
+    excerpt_verified: bool = False
+
+
+class LLMSupportingQuote(BaseModel):
+    """A short supporting quote proposed by the LLM for a specific retrieved chunk."""
+
+    chunk_id: str = Field(..., min_length=1)
+    quote: str = Field(..., min_length=1)
+
+
+class LLMGroundedAnswer(BaseModel):
+    """Structured JSON output contract enforced on the LLM (no bibliographic fields)."""
+
+    status: AnswerStatus
+    answer: str = Field(..., min_length=1)
+    uncertainty_note: Optional[str] = None
+    cited_chunk_ids: list[str] = Field(default_factory=list)
+    supporting_quotes: list[LLMSupportingQuote] = Field(default_factory=list)
+
+
+class RAGQuestionRequest(BaseModel):
+    """Request body for POST /research/ask."""
+
+    question: str = Field(..., min_length=1, max_length=2000)
+    top_k: int = Field(default=5, ge=1, le=20)
+    min_score: Optional[float] = Field(default=None, ge=-1.0, le=1.0)
+    paper_id: Optional[str] = Field(default=None, min_length=1)
+
+    @field_validator("question")
+    @classmethod
+    def _strip_question(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Question must not be empty or whitespace only.")
+        return stripped
+
+    @field_validator("paper_id")
+    @classmethod
+    def _strip_paper_id(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("paper_id must not be whitespace only.")
+        return stripped
+
+
+class RAGQuestionResponse(BaseModel):
+    """Response body for POST /research/ask."""
+
+    question: str
+    status: AnswerStatus
+    answer: str
+    uncertainty_note: Optional[str] = None
+    evidence: list[EvidenceItem]
+    citations: list[Citation]
+    llm_model: Optional[str] = None
+    embedding_model: str
+    total_indexed_chunks: int
+    retrieved_count: int
+    filtered_unverified_citations: int = 0
+    filtered_unverified_quotes: int = 0

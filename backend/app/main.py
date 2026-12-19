@@ -7,9 +7,21 @@ from app.embedding_service import (
     EmbeddingQuotaError,
     EmbeddingValidationError,
 )
+from app.llm_service import (
+    LLMConfigurationError,
+    LLMProviderError,
+    LLMQuotaError,
+    LLMValidationError,
+)
+from app.rag_service import RAGService, build_default_rag_service
 from app.research_service import search_papers
 from app.retrieval_service import RetrievalService, build_default_retrieval_service
-from app.schemas import RetrievalSearchRequest, RetrievalSearchResponse
+from app.schemas import (
+    RAGQuestionRequest,
+    RAGQuestionResponse,
+    RetrievalSearchRequest,
+    RetrievalSearchResponse,
+)
 from app.vector_store import IndexMismatchError, VectorStoreError
 
 app = FastAPI(
@@ -26,6 +38,26 @@ def get_retrieval_service() -> RetrievalService:
         raise HTTPException(
             status_code=503,
             detail="Retrieval service is not properly configured.",
+        )
+    except VectorStoreError:
+        raise HTTPException(
+            status_code=500,
+            detail="Vector store encountered an error during initialization.",
+        )
+
+
+def get_rag_service() -> RAGService:
+    try:
+        return build_default_rag_service()
+    except (
+        EmbeddingConfigurationError,
+        LLMConfigurationError,
+        NotImplementedError,
+        ValueError,
+    ):
+        raise HTTPException(
+            status_code=503,
+            detail="Research QA service is not properly configured.",
         )
     except VectorStoreError:
         raise HTTPException(
@@ -101,6 +133,49 @@ def retrieval_search(
         raise HTTPException(
             status_code=502,
             detail="Embedding provider failed to process the query.",
+        )
+    except VectorStoreError:
+        raise HTTPException(
+            status_code=500,
+            detail="Vector store encountered an error during retrieval.",
+        )
+
+
+@app.post("/research/ask", response_model=RAGQuestionResponse)
+def research_ask(
+    request: RAGQuestionRequest,
+    service: RAGService = Depends(get_rag_service),
+):
+    try:
+        return service.answer_question(
+            question=request.question,
+            top_k=request.top_k,
+            min_score=request.min_score,
+            paper_id=request.paper_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except (EmbeddingConfigurationError, LLMConfigurationError):
+        raise HTTPException(
+            status_code=503,
+            detail="Research QA providers are not configured.",
+        )
+    except (EmbeddingQuotaError, LLMQuotaError):
+        raise HTTPException(
+            status_code=429,
+            detail="Provider quota or rate limit exceeded.",
+        )
+    except IndexMismatchError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except (
+        EmbeddingValidationError,
+        EmbeddingProviderError,
+        LLMValidationError,
+        LLMProviderError,
+    ):
+        raise HTTPException(
+            status_code=502,
+            detail="Upstream provider failed to answer the question.",
         )
     except VectorStoreError:
         raise HTTPException(

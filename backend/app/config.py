@@ -46,6 +46,15 @@ class Settings(BaseSettings):
     DATABASE_URL: Optional[str] = Field(default=None, repr=False)
     DEFAULT_TOP_K: int = Field(default=5, ge=1, le=50)
 
+    # LLM & RAG configuration (Phase 2)
+    LLM_MODEL: str = "gemini-3.5-flash-lite"
+    LLM_MAX_RETRIES: int = Field(default=2, ge=0, le=5)
+    LLM_TIMEOUT_SECONDS: float = Field(default=45.0, gt=0)
+    LLM_MAX_OUTPUT_TOKENS: int = Field(default=1024, ge=128, le=4096)
+    LLM_TEMPERATURE: float = Field(default=0.1, ge=0.0, le=2.0)
+    RAG_MIN_RELEVANCE_SCORE: float = Field(default=0.55, ge=-1.0, le=1.0)
+    RAG_MAX_EVIDENCE_CHARS: int = Field(default=12000, ge=500, le=100000)
+
     @field_validator("PDF_STORAGE_DIR", "VECTOR_DB_PATH", mode="before")
     @classmethod
     def _resolve_paths(cls, value: str | Path) -> Path:
