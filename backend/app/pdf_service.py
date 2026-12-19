@@ -5,8 +5,10 @@ from urllib.parse import urlparse
 import httpx
 from pypdf import PdfReader
 
+from app.config import settings
 
-PDF_STORAGE_DIR = Path("backend/data/papers")
+
+PDF_STORAGE_DIR = settings.PDF_STORAGE_DIR
 MAX_PDF_SIZE = 30 * 1024 * 1024  # 30 MB
 
 

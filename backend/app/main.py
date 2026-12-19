@@ -1,13 +1,37 @@
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 import httpx
 
+from app.embedding_service import (
+    EmbeddingConfigurationError,
+    EmbeddingProviderError,
+    EmbeddingQuotaError,
+    EmbeddingValidationError,
+)
 from app.research_service import search_papers
+from app.retrieval_service import RetrievalService, build_default_retrieval_service
+from app.schemas import RetrievalSearchRequest, RetrievalSearchResponse
+from app.vector_store import IndexMismatchError, VectorStoreError
 
 app = FastAPI(
     title="ResearchPilot",
     description="Autonomous Research Investigation and Evidence Verification System",
     version="1.0.0"
 )
+
+
+def get_retrieval_service() -> RetrievalService:
+    try:
+        return build_default_retrieval_service()
+    except (EmbeddingConfigurationError, NotImplementedError, ValueError):
+        raise HTTPException(
+            status_code=503,
+            detail="Retrieval service is not properly configured.",
+        )
+    except VectorStoreError:
+        raise HTTPException(
+            status_code=500,
+            detail="Vector store encountered an error during initialization.",
+        )
 
 
 @app.get("/")
@@ -44,4 +68,42 @@ async def research_search(
         raise HTTPException(
             status_code=503,
             detail="Unable to connect to OpenAlex."
+        )
+
+
+@app.post("/retrieval/search", response_model=RetrievalSearchResponse)
+def retrieval_search(
+    request: RetrievalSearchRequest,
+    service: RetrievalService = Depends(get_retrieval_service),
+):
+    try:
+        return service.search(
+            query=request.query,
+            top_k=request.top_k,
+            min_score=request.min_score,
+            paper_id=request.paper_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except EmbeddingConfigurationError:
+        raise HTTPException(
+            status_code=503,
+            detail="Embedding provider is not configured.",
+        )
+    except EmbeddingQuotaError:
+        raise HTTPException(
+            status_code=429,
+            detail="Embedding provider quota or rate limit exceeded.",
+        )
+    except IndexMismatchError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except (EmbeddingValidationError, EmbeddingProviderError):
+        raise HTTPException(
+            status_code=502,
+            detail="Embedding provider failed to process the query.",
+        )
+    except VectorStoreError:
+        raise HTTPException(
+            status_code=500,
+            detail="Vector store encountered an error during retrieval.",
         )
