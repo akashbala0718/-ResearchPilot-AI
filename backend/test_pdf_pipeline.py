@@ -2,6 +2,7 @@ import asyncio
 
 from app.research_service import search_papers
 from app.pdf_service import download_pdf, extract_text_from_pdf
+from app.chunking_service import create_chunks
 
 
 async def main():
@@ -37,7 +38,6 @@ async def main():
     )
 
     print("PDF downloaded successfully!")
-    print("Saved at:", pdf_path)
 
     print("\nExtracting PDF text...")
 
@@ -45,10 +45,30 @@ async def main():
 
     print("Total pages:", extracted_data["total_pages"])
 
-    print("\nFirst page text preview:\n")
+    print("\nCreating text chunks...")
 
-    if extracted_data["pages"]:
-        print(extracted_data["pages"][0]["text"][:1500])
+    chunk_data = create_chunks(
+        pages=extracted_data["pages"],
+        paper_id=paper["id"],
+        chunk_size=500,
+        overlap=50
+    )
+
+    print("Total chunks:", chunk_data["total_chunks"])
+
+    print("\nFirst three chunks:\n")
+
+    for chunk in chunk_data["chunks"][:3]:
+
+        print("------------------------------")
+        print("Chunk ID:", chunk["chunk_id"])
+        print("Page:", chunk["page_number"])
+        print("Word count:", chunk["word_count"])
+        print("Text preview:")
+        print(chunk["text"][:300])
+        print()
+
+    print("PDF processing and chunking completed!")
 
 
 if __name__ == "__main__":
