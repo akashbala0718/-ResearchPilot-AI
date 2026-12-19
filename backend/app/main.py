@@ -21,8 +21,14 @@ from app.schemas import (
     RAGQuestionResponse,
     RetrievalSearchRequest,
     RetrievalSearchResponse,
+    VerificationRequest,
+    VerificationResponse,
 )
 from app.vector_store import IndexMismatchError, VectorStoreError
+from app.verification_service import (
+    VerificationService,
+    build_default_verification_service,
+)
 
 app = FastAPI(
     title="ResearchPilot",
@@ -58,6 +64,26 @@ def get_rag_service() -> RAGService:
         raise HTTPException(
             status_code=503,
             detail="Research QA service is not properly configured.",
+        )
+    except VectorStoreError:
+        raise HTTPException(
+            status_code=500,
+            detail="Vector store encountered an error during initialization.",
+        )
+
+
+def get_verification_service() -> VerificationService:
+    try:
+        return build_default_verification_service()
+    except (
+        EmbeddingConfigurationError,
+        LLMConfigurationError,
+        NotImplementedError,
+        ValueError,
+    ):
+        raise HTTPException(
+            status_code=503,
+            detail="Verification service is not properly configured.",
         )
     except VectorStoreError:
         raise HTTPException(
@@ -181,4 +207,50 @@ def research_ask(
         raise HTTPException(
             status_code=500,
             detail="Vector store encountered an error during retrieval.",
+        )
+
+
+@app.post("/research/verify", response_model=VerificationResponse)
+def research_verify(
+    request: VerificationRequest,
+    service: VerificationService = Depends(get_verification_service),
+):
+    try:
+        return service.verify(
+            question=request.question,
+            answer=request.answer,
+            top_k=request.top_k,
+            per_claim_top_k=request.per_claim_top_k,
+            max_claims=request.max_claims,
+            min_score=request.min_score,
+            paper_id=request.paper_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except (EmbeddingConfigurationError, LLMConfigurationError):
+        raise HTTPException(
+            status_code=503,
+            detail="Verification providers are not configured.",
+        )
+    except (EmbeddingQuotaError, LLMQuotaError):
+        raise HTTPException(
+            status_code=429,
+            detail="Provider quota or rate limit exceeded.",
+        )
+    except IndexMismatchError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except (
+        EmbeddingValidationError,
+        EmbeddingProviderError,
+        LLMValidationError,
+        LLMProviderError,
+    ):
+        raise HTTPException(
+            status_code=502,
+            detail="Upstream provider failed during verification.",
+        )
+    except VectorStoreError:
+        raise HTTPException(
+            status_code=500,
+            detail="Vector store encountered an error during verification.",
         )

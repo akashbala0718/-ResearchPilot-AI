@@ -55,6 +55,7 @@ class LLMProvider(ABC):
         system_instruction: str,
         user_input: str,
         response_model: type[T],
+        max_output_tokens: Optional[int] = None,
     ) -> T:
         """Generate and validate a response matching response_model."""
 
@@ -143,9 +144,16 @@ class GeminiLLMProvider(LLMProvider):
         system_instruction: str,
         user_input: str,
         response_model: type[T],
+        max_output_tokens: Optional[int] = None,
     ) -> T:
         if not user_input or not user_input.strip():
             raise ValueError("user_input must not be empty.")
+
+        effective_max_tokens = (
+            self._max_output_tokens if max_output_tokens is None else max_output_tokens
+        )
+        if effective_max_tokens < 1:
+            raise LLMConfigurationError("max_output_tokens must be at least 1.")
 
         client = self._get_client()
         response_format = {
@@ -154,7 +162,7 @@ class GeminiLLMProvider(LLMProvider):
             "schema": response_model.model_json_schema(),
         }
         generation_config = {
-            "max_output_tokens": self._max_output_tokens,
+            "max_output_tokens": effective_max_tokens,
             "temperature": self._temperature,
         }
 
