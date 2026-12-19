@@ -1,6 +1,8 @@
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.research_service import canonical_openalex_url
 
 
 class PaperMetadata(BaseModel):
@@ -680,3 +682,90 @@ class WorkflowResponse(BaseModel):
     total_llm_calls: int = 0
     total_duration_ms: int = 0
     deadline_note: str
+
+
+# ---------------------------------------------------------------------------
+# Phase 5 Stage 1 — Corpus Management API Schemas
+# ---------------------------------------------------------------------------
+
+IngestItemStatus = Literal["ingested", "skipped_duplicate", "failed"]
+
+
+class CorpusPaperItem(BaseModel):
+    """Stored paper metadata paired with its indexed chunk count."""
+
+    paper_id: str
+    title: Optional[str] = None
+    abstract: Optional[str] = None
+    pdf_url: Optional[str] = None
+    landing_page_url: Optional[str] = None
+    publication_year: Optional[int] = None
+    doi: Optional[str] = None
+    authors: list[str] = Field(default_factory=list)
+    open_access: Optional[bool] = None
+    chunk_count: int = 0
+
+
+class CorpusPapersResponse(BaseModel):
+    """Response body for GET /corpus/papers."""
+
+    total_papers: int
+    total_chunks: int
+    embedding_model: Optional[str] = None
+    embedding_dim: Optional[int] = None
+    llm_model: str
+    papers: list[CorpusPaperItem]
+
+
+class CorpusIngestRequest(BaseModel):
+    """Request body for POST /corpus/papers/ingest (validated OpenAlex IDs only)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    paper_ids: list[str] = Field(..., min_length=1, max_length=5)
+    force_reindex: bool = False
+
+    @field_validator("paper_ids")
+    @classmethod
+    def _validate_and_dedupe_paper_ids(cls, value: list[str]) -> list[str]:
+        normalized: list[str] = []
+        seen: set[str] = set()
+        for raw_id in value:
+            canonical = canonical_openalex_url(raw_id)
+            if canonical not in seen:
+                seen.add(canonical)
+                normalized.append(canonical)
+        return normalized
+
+
+class PaperIngestResult(BaseModel):
+    """Per-paper outcome returned by POST /corpus/papers/ingest."""
+
+    paper_id: str
+    title: Optional[str] = None
+    status: IngestItemStatus
+    pages_extracted: int = 0
+    chunks_indexed: int = 0
+    message: str
+    error: Optional[str] = None
+
+
+class CorpusIngestResponse(BaseModel):
+    """Response body for POST /corpus/papers/ingest."""
+
+    results: list[PaperIngestResult]
+    ingested_count: int
+    skipped_duplicate_count: int
+    failed_count: int
+    total_papers: int
+    total_chunks: int
+
+
+class CorpusDeleteResponse(BaseModel):
+    """Response body for DELETE /corpus/papers."""
+
+    paper_id: str
+    deleted: bool
+    deleted_chunks: int
+    total_papers: int
+    total_chunks: int

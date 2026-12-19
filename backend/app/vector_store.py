@@ -80,6 +80,14 @@ class VectorStore(ABC):
         """Delete all stored chunks belonging to paper_id and return the deleted count."""
 
     @abstractmethod
+    def delete_paper(self, paper_id: str) -> tuple[bool, int]:
+        """Atomically delete a paper and all its chunks. Returns (paper_deleted, chunks_deleted)."""
+
+    @abstractmethod
+    def get_paper_chunk_counts(self) -> dict[str, int]:
+        """Return mapping of paper_id -> stored chunk count."""
+
+    @abstractmethod
     def replace_paper_chunks(
         self,
         paper: Optional[PaperMetadata],
@@ -351,6 +359,21 @@ class SQLiteVectorStore(VectorStore):
         with self._connect() as conn:
             cursor = conn.execute("DELETE FROM chunks WHERE paper_id = ?;", (paper_id,))
             return int(cursor.rowcount)
+
+    def delete_paper(self, paper_id: str) -> tuple[bool, int]:
+        if not paper_id or not paper_id.strip():
+            raise ValueError("paper_id must not be empty.")
+        with self._connect() as conn:
+            chunks_cursor = conn.execute("DELETE FROM chunks WHERE paper_id = ?;", (paper_id,))
+            paper_cursor = conn.execute("DELETE FROM papers WHERE paper_id = ?;", (paper_id,))
+            return (paper_cursor.rowcount > 0, int(chunks_cursor.rowcount))
+
+    def get_paper_chunk_counts(self) -> dict[str, int]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT paper_id, COUNT(*) AS chunk_count FROM chunks GROUP BY paper_id;"
+            ).fetchall()
+        return {str(row["paper_id"]): int(row["chunk_count"]) for row in rows}
 
     def replace_paper_chunks(
         self,

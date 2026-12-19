@@ -76,6 +76,17 @@ class Settings(BaseSettings):
     WORKFLOW_MAX_STAGE_RETRIES: int = Field(default=1, ge=0, le=2)
     WORKFLOW_TIMEOUT_SECONDS: float = Field(default=120.0, gt=0)
 
+    # CORS configuration (Phase 5 Stage 1)
+    ALLOWED_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    @property
+    def allowed_origins_list(self) -> list[str]:
+        return [
+            origin.strip()
+            for origin in self.ALLOWED_ORIGINS.split(",")
+            if origin.strip() and origin.strip() != "*"
+        ]
+
     @field_validator("PDF_STORAGE_DIR", "VECTOR_DB_PATH", mode="before")
     @classmethod
     def _resolve_paths(cls, value: str | Path) -> Path:

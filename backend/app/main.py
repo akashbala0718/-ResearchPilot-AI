@@ -1,4 +1,5 @@
 from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
 import httpx
 
 from app.analysis_service import (
@@ -6,6 +7,12 @@ from app.analysis_service import (
     ResearchGapService,
     build_default_contradiction_service,
     build_default_research_gap_service,
+)
+from app.config import settings
+from app.corpus_service import (
+    CorpusService,
+    PaperNotFoundError,
+    build_default_corpus_service,
 )
 from app.embedding_service import (
     EmbeddingConfigurationError,
@@ -25,6 +32,10 @@ from app.retrieval_service import RetrievalService, build_default_retrieval_serv
 from app.schemas import (
     ContradictionRequest,
     ContradictionResponse,
+    CorpusDeleteResponse,
+    CorpusIngestRequest,
+    CorpusIngestResponse,
+    CorpusPapersResponse,
     RAGQuestionRequest,
     RAGQuestionResponse,
     ResearchGapRequest,
@@ -50,6 +61,14 @@ app = FastAPI(
     title="ResearchPilot",
     description="Autonomous Research Investigation and Evidence Verification System",
     version="1.0.0"
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.allowed_origins_list,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Accept"],
 )
 
 
@@ -160,6 +179,36 @@ def get_workflow_service() -> ResearchWorkflowService:
         raise HTTPException(
             status_code=503,
             detail="Research workflow service is not properly configured.",
+        )
+    except VectorStoreError:
+        raise HTTPException(
+            status_code=500,
+            detail="Vector store encountered an error during initialization.",
+        )
+
+
+def get_corpus_service() -> CorpusService:
+    try:
+        return build_default_corpus_service(require_embeddings=False)
+    except (NotImplementedError, ValueError):
+        raise HTTPException(
+            status_code=503,
+            detail="Corpus storage service is not properly configured.",
+        )
+    except VectorStoreError:
+        raise HTTPException(
+            status_code=500,
+            detail="Vector store encountered an error during initialization.",
+        )
+
+
+def get_corpus_ingest_service() -> CorpusService:
+    try:
+        return build_default_corpus_service(require_embeddings=True)
+    except (EmbeddingConfigurationError, NotImplementedError, ValueError):
+        raise HTTPException(
+            status_code=503,
+            detail="Corpus ingestion service is not properly configured.",
         )
     except VectorStoreError:
         raise HTTPException(
@@ -461,4 +510,71 @@ def research_investigate(
         raise HTTPException(
             status_code=500,
             detail="Vector store encountered an error during workflow execution.",
+        )
+
+
+@app.get("/corpus/papers", response_model=CorpusPapersResponse)
+def list_corpus_papers(
+    service: CorpusService = Depends(get_corpus_service),
+):
+    try:
+        return service.list_corpus_papers()
+    except VectorStoreError:
+        raise HTTPException(
+            status_code=500,
+            detail="Vector store encountered an error while listing papers.",
+        )
+
+
+@app.post("/corpus/papers/ingest", response_model=CorpusIngestResponse)
+async def ingest_corpus_papers(
+    request: CorpusIngestRequest,
+    service: CorpusService = Depends(get_corpus_ingest_service),
+):
+    try:
+        return await service.ingest_papers(
+            paper_ids=request.paper_ids,
+            force_reindex=request.force_reindex,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except EmbeddingConfigurationError:
+        raise HTTPException(
+            status_code=503,
+            detail="Embedding provider is not configured.",
+        )
+    except EmbeddingQuotaError:
+        raise HTTPException(
+            status_code=429,
+            detail="Embedding provider quota or rate limit exceeded.",
+        )
+    except IndexMismatchError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except (EmbeddingValidationError, EmbeddingProviderError):
+        raise HTTPException(
+            status_code=502,
+            detail="Embedding provider failed during ingestion.",
+        )
+    except VectorStoreError:
+        raise HTTPException(
+            status_code=500,
+            detail="Vector store encountered an error during ingestion.",
+        )
+
+
+@app.delete("/corpus/papers", response_model=CorpusDeleteResponse)
+def delete_corpus_paper(
+    paper_id: str = Query(..., min_length=1),
+    service: CorpusService = Depends(get_corpus_service),
+):
+    try:
+        return service.delete_paper(paper_id=paper_id)
+    except PaperNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except VectorStoreError:
+        raise HTTPException(
+            status_code=500,
+            detail="Vector store encountered an error while deleting the paper.",
         )
