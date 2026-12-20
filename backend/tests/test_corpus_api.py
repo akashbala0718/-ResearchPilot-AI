@@ -1,12 +1,14 @@
 from collections.abc import Sequence
+import logging
 import math
 
 from fastapi.testclient import TestClient
+import httpx
 import pytest
 
 from app import main as app_main
 from app.config import settings
-from app.corpus_service import CorpusService
+from app.corpus_service import CorpusService, _safe_error_message
 from app.embedding_service import (
     EmbeddingConfigurationError,
     EmbeddingProvider,
@@ -400,3 +402,184 @@ def test_corpus_dependency_init_errors(monkeypatch):
     assert client.get("/corpus/papers").status_code == 503
     assert client.post("/corpus/papers/ingest", json={"paper_ids": ["W1"]}).status_code == 503
     assert client.delete("/corpus/papers", params={"paper_id": "W1"}).status_code == 503
+
+
+@pytest.mark.parametrize(
+    "exc_cls",
+    [
+        httpx.ConnectError,
+        httpx.ConnectTimeout,
+        httpx.ReadTimeout,
+        httpx.RemoteProtocolError,
+    ],
+)
+def test_safe_error_message_request_error_subclasses_and_sanitization(exc_cls, monkeypatch):
+    monkeypatch.setattr(settings, "OPENALEX_API_KEY", "SECRET_OA_KEY_999")
+    request = httpx.Request(
+        "GET",
+        "https://user:superpass@cdn.example.org:8443/papers/file.pdf?api_key=SECRET_OA_KEY_999&token=TOP_SECRET#page=1",
+    )
+    exc = exc_cls(
+        "raw error mentioning SECRET_OA_KEY_999 and ?token=TOP_SECRET",
+        request=request,
+    )
+    msg = _safe_error_message(exc, stage="pdf_download")
+    assert msg == f"Network error during pdf_download ({exc_cls.__name__}) contacting cdn.example.org."
+    assert "SECRET_OA_KEY_999" not in msg
+    assert "TOP_SECRET" not in msg
+    assert "superpass" not in msg
+    assert "user:" not in msg
+    assert "8443" not in msg
+    assert "/papers/file.pdf" not in msg
+    assert "api_key" not in msg
+
+
+def test_safe_error_message_http_status_and_fallback_host():
+    req = httpx.Request("GET", "https://api.openalex.org/works/W1?api_key=SECRET_KEY")
+    resp = httpx.Response(status_code=403, request=req)
+    status_exc = httpx.HTTPStatusError("Forbidden", request=req, response=resp)
+    assert _safe_error_message(status_exc, stage="openalex_metadata") == "Upstream HTTP error (status 403)."
+
+    no_req_exc = httpx.ConnectTimeout("timeout")
+    assert (
+        _safe_error_message(
+            no_req_exc,
+            stage="openalex_metadata",
+            fallback_url="https://api.openalex.org",
+        )
+        == "Network error during openalex_metadata (ConnectTimeout) contacting api.openalex.org."
+    )
+    assert (
+        _safe_error_message(no_req_exc, stage="pdf_download")
+        == "Network error during pdf_download (ConnectTimeout) contacting unknown."
+    )
+
+
+def test_ingest_request_error_reports_stage_host_and_logs_without_secrets(
+    tmp_path, monkeypatch, caplog
+):
+    monkeypatch.setattr(settings, "OPENALEX_API_KEY", "SECRET_OA_KEY_123")
+
+    async def failing_fetch(paper_id: str):
+        if paper_id.endswith("W1"):
+            req = httpx.Request(
+                "GET",
+                "https://api.openalex.org/works/W1?api_key=SECRET_OA_KEY_123",
+            )
+            raise httpx.ConnectTimeout("timed out with SECRET_OA_KEY_123", request=req)
+        return {
+            "id": "https://openalex.org/W2",
+            "title": "PDF Download Fails",
+            "pdf_url": "https://origin.example.org/paper.pdf?token=ORIGIN_SECRET",
+            "open_access": True,
+        }
+
+    async def failing_download(pdf_url: str, paper_id: str):
+        # Simulate failure on a redirect hop with embedded credentials and query params
+        hop_req = httpx.Request(
+            "GET",
+            "https://alice:pw@mirror.arxiv-test.org:9443/pdf/1234.pdf?sig=HOP_SECRET",
+        )
+        raise httpx.ReadTimeout("stream stalled HOP_SECRET", request=hop_req)
+
+    service, _, _ = _make_service(
+        tmp_path,
+        fetch_fn=failing_fetch,
+        download_fn=failing_download,
+    )
+    app.dependency_overrides[get_corpus_ingest_service] = lambda: service
+    try:
+        with caplog.at_level(logging.WARNING, logger="app.corpus_service"):
+            client = TestClient(app)
+            resp = client.post("/corpus/papers/ingest", json={"paper_ids": ["W1", "W2"]})
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["failed_count"] == 2
+        by_id = {item["paper_id"].split("/")[-1]: item for item in body["results"]}
+
+        assert by_id["W1"]["title"] is None
+        assert (
+            by_id["W1"]["error"]
+            == "Network error during openalex_metadata (ConnectTimeout) contacting api.openalex.org."
+        )
+        assert by_id["W2"]["title"] == "PDF Download Fails"
+        assert (
+            by_id["W2"]["error"]
+            == "Network error during pdf_download (ReadTimeout) contacting mirror.arxiv-test.org."
+        )
+
+        # Ensure no secrets, credentials, or query strings leak into response or logs
+        combined_logs = "\n".join(rec.getMessage() for rec in caplog.records)
+        for forbidden in ("SECRET_OA_KEY_123", "ORIGIN_SECRET", "HOP_SECRET", "alice:pw", "api_key", "?sig="):
+            assert forbidden not in resp.text
+            assert forbidden not in combined_logs
+
+        assert len(caplog.records) == 2
+        assert caplog.records[0].paper_id == "https://openalex.org/W1"
+        assert caplog.records[0].stage == "openalex_metadata"
+        assert caplog.records[0].exception_class == "ConnectTimeout"
+        assert caplog.records[0].host == "api.openalex.org"
+        assert caplog.records[1].paper_id == "https://openalex.org/W2"
+        assert caplog.records[1].stage == "pdf_download"
+        assert caplog.records[1].exception_class == "ReadTimeout"
+        assert caplog.records[1].host == "mirror.arxiv-test.org"
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.mark.parametrize(
+    "fail_stage",
+    ["pdf_extract", "chunking", "embedding_index"],
+)
+def test_ingest_tracks_later_stages_in_warning_logs(tmp_path, caplog, fail_stage):
+    def fail_extract(pdf_path: str):
+        if fail_stage == "pdf_extract":
+            raise RuntimeError("corrupt PDF stream")
+        return {
+            "total_pages": 1,
+            "pages": [{"page_number": 1, "text": "Valid extracted page content."}],
+        }
+
+    def fail_chunk(**kwargs):
+        if fail_stage == "chunking":
+            raise ValueError("chunker failure")
+        return {
+            "chunks": [
+                {
+                    "chunk_id": "https://openalex.org/W9#p1#c1",
+                    "paper_id": "https://openalex.org/W9",
+                    "page_number": 1,
+                    "chunk_index": 1,
+                    "word_count": 4,
+                    "text": "Valid extracted page content.",
+                }
+            ]
+        }
+
+    class FailingEmbed(_FakeEmbeddingProvider):
+        def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+            raise EmbeddingProviderError("upstream embedding failure")
+
+    service, _, _ = _make_service(
+        tmp_path,
+        extract_fn=fail_extract,
+        embed_provider=FailingEmbed() if fail_stage == "embedding_index" else None,
+    )
+    service.create_chunks_fn = fail_chunk
+
+    app.dependency_overrides[get_corpus_ingest_service] = lambda: service
+    try:
+        with caplog.at_level(logging.WARNING, logger="app.corpus_service"):
+            client = TestClient(app)
+            resp = client.post("/corpus/papers/ingest", json={"paper_ids": ["W9"]})
+
+        assert resp.status_code == 200
+        assert resp.json()["failed_count"] == 1
+        assert len(caplog.records) == 1
+        record = caplog.records[0]
+        assert record.paper_id == "https://openalex.org/W9"
+        assert record.stage == fail_stage
+        assert record.host is None
+    finally:
+        app.dependency_overrides.clear()

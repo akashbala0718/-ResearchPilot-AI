@@ -1,5 +1,7 @@
 from collections.abc import Sequence
+import logging
 from typing import Any, Callable
+from urllib.parse import urlparse
 
 import httpx
 
@@ -25,6 +27,10 @@ from app.schemas import (
 from app.vector_store import IndexMismatchError, VectorStore, create_vector_store
 
 
+logger = logging.getLogger(__name__)
+_OPENALEX_METADATA_HOST_URL = "https://api.openalex.org"
+
+
 class PaperNotFoundError(Exception):
     """Raised when a requested paper does not exist in the corpus."""
 
@@ -37,12 +43,56 @@ def _redact_secrets(text: str) -> str:
     return redacted
 
 
-def _safe_error_message(exc: Exception) -> str:
+def _sanitize_hostname(raw_url: str | None) -> str | None:
+    if not raw_url:
+        return None
+    try:
+        parsed = urlparse(raw_url)
+    except ValueError:
+        return None
+    host = parsed.hostname
+    if not host:
+        return None
+    cleaned = "".join(ch for ch in host.strip().lower() if ch.isprintable())
+    if not cleaned:
+        return None
+    return _redact_secrets(cleaned)
+
+
+def _extract_sanitized_host(
+    exc: Exception,
+    fallback_url: str | None = None,
+) -> str:
+    req_url = None
+    try:
+        request = getattr(exc, "request", None)
+        if request is not None:
+            req_url = getattr(request, "url", None)
+    except RuntimeError:
+        # httpx raises RuntimeError when accessing .request before it is set.
+        req_url = None
+    host = _sanitize_hostname(str(req_url) if req_url is not None else None)
+    if host is None:
+        host = _sanitize_hostname(fallback_url)
+    return host or "unknown"
+
+
+def _safe_error_message(
+    exc: Exception,
+    stage: str | None = None,
+    fallback_url: str | None = None,
+) -> str:
     if isinstance(exc, httpx.HTTPStatusError):
         status = getattr(getattr(exc, "response", None), "status_code", "unknown")
         return f"Upstream HTTP error (status {status})."
     if isinstance(exc, httpx.RequestError):
-        return "Network error while contacting upstream service."
+        exc_class = type(exc).__name__
+        host = _extract_sanitized_host(exc, fallback_url=fallback_url)
+        if stage:
+            return _redact_secrets(
+                f"Network error during {stage} ({exc_class}) contacting {host}."
+            )
+        return _redact_secrets(f"Network error ({exc_class}) contacting {host}.")
     return _redact_secrets(str(exc)) or "Ingestion failed."
 
 
@@ -165,6 +215,8 @@ class CorpusService:
                 continue
 
             paper_title: str | None = None
+            stage = "openalex_metadata"
+            current_pdf_url: str | None = None
             try:
                 # Resolve metadata and PDF URL exclusively from OpenAlex (never client input).
                 paper_dict = await self.fetch_paper_fn(paper_id)
@@ -197,14 +249,19 @@ class CorpusService:
                     )
                     continue
 
+                stage = "pdf_download"
+                current_pdf_url = paper_meta.pdf_url
                 pdf_path = await self.download_pdf_fn(
                     pdf_url=paper_meta.pdf_url,
                     paper_id=paper_meta.paper_id,
                 )
+
+                stage = "pdf_extract"
                 extracted = self.extract_pdf_fn(pdf_path)
                 pages = list((extracted or {}).get("pages") or [])
                 pages_extracted = int((extracted or {}).get("total_pages", len(pages)))
 
+                stage = "chunking"
                 chunk_data = self.create_chunks_fn(
                     pages=pages,
                     paper_id=paper_meta.paper_id,
@@ -226,6 +283,7 @@ class CorpusService:
                     )
                     continue
 
+                stage = "embedding_index"
                 indexed = retrieval.reindex_paper(paper=paper_meta, chunks=chunks)
                 ingested_count += 1
                 results.append(
@@ -248,6 +306,31 @@ class CorpusService:
                 # Propagate index-wide configuration/quota/mismatch failures to HTTP layer.
                 raise
             except (EmbeddingError, httpx.HTTPError, ValueError, RuntimeError, OSError) as exc:
+                fallback_url = (
+                    _OPENALEX_METADATA_HOST_URL
+                    if stage == "openalex_metadata"
+                    else current_pdf_url
+                    if stage == "pdf_download"
+                    else None
+                )
+                sanitized_host = (
+                    _extract_sanitized_host(exc, fallback_url=fallback_url)
+                    if isinstance(exc, httpx.HTTPError)
+                    else None
+                )
+                logger.warning(
+                    "Paper ingestion failed (paper_id=%s, stage=%s, exception=%s, host=%s)",
+                    _redact_secrets(paper_id),
+                    stage,
+                    type(exc).__name__,
+                    sanitized_host or "n/a",
+                    extra={
+                        "paper_id": _redact_secrets(paper_id),
+                        "stage": stage,
+                        "exception_class": type(exc).__name__,
+                        "host": sanitized_host,
+                    },
+                )
                 failed_count += 1
                 results.append(
                     PaperIngestResult(
@@ -255,7 +338,11 @@ class CorpusService:
                         title=paper_title,
                         status="failed",
                         message="Paper ingestion failed.",
-                        error=_safe_error_message(exc),
+                        error=_safe_error_message(
+                            exc,
+                            stage=stage,
+                            fallback_url=fallback_url,
+                        ),
                     )
                 )
 

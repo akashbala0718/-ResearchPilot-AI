@@ -17,6 +17,30 @@ export function safeExternalUrl(url: string | null | undefined): string | null {
   }
 }
 
+export function normalizeDoiUrl(doi: string | null | undefined): string | null {
+  if (!doi) return null;
+  const trimmed = doi.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) {
+    return safeExternalUrl(trimmed);
+  }
+  const cleaned = trimmed.replace(/^doi:\s*/i, "");
+  return cleaned ? safeExternalUrl(`https://doi.org/${cleaned}`) : null;
+}
+
+const OPENALEX_SHORT_ID_RE = /^W[0-9]+$/;
+const OPENALEX_PREFIX = "https://openalex.org/";
+
+export function normalizeOpenAlexId(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const shortId = trimmed.startsWith(OPENALEX_PREFIX)
+    ? trimmed.slice(OPENALEX_PREFIX.length)
+    : trimmed;
+  return OPENALEX_SHORT_ID_RE.test(shortId) ? `${OPENALEX_PREFIX}${shortId}` : null;
+}
+
 export function formatAuthors(authors: string[] | undefined, maxShown = 3): string {
   if (!authors || authors.length === 0) return "Unknown authors";
   if (authors.length <= maxShown) return authors.join(", ");
