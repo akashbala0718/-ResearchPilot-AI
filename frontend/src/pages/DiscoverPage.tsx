@@ -2,12 +2,11 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   BookOpen,
   CheckCircle2,
-  Database,
+  Library,
   Loader2,
   Plus,
   RefreshCw,
   Search,
-  Sparkles,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { ingestCorpusPapers, searchPapers } from "../api/researchApi";
@@ -28,26 +27,39 @@ import {
   normalizeOpenAlexId,
   safeExternalUrl,
 } from "../utils/format";
+import { toFriendlyError, type FriendlyErrorInfo } from "../utils/friendlyError";
 
 const LIMIT_OPTIONS = [5, 10, 15, 25] as const;
 const ABSTRACT_PREVIEW_CHARS = 320;
+const EXAMPLE_TOPICS = [
+  "sleep and memory retention",
+  "solar energy storage materials",
+  "machine learning in healthcare",
+];
 
-function getAccessBadge(paper: DiscoveredPaper): { status: string; label: string; canIngest: boolean } {
+function getAccessBadge(paper: DiscoveredPaper): {
+  status: string;
+  label: string;
+  canIngest: boolean;
+} {
   const hasSafePdf = Boolean(safeExternalUrl(paper.pdf_url));
   if (paper.open_access === false) {
-    return { status: "insufficient_evidence", label: "Not open access", canIngest: false };
+    return { status: "insufficient_evidence", label: "Not freely available", canIngest: false };
+  }
+  if (hasSafePdf && paper.open_access === true) {
+    return { status: "verified", label: "Free PDF available", canIngest: true };
   }
   if (hasSafePdf) {
-    return { status: "verified", label: "OA PDF available", canIngest: true };
+    return { status: "verified", label: "PDF link available", canIngest: true };
   }
   if (paper.open_access === true) {
-    return { status: "unverified", label: "Open access (no PDF)", canIngest: false };
+    return { status: "unverified", label: "Open access (PDF unavailable)", canIngest: false };
   }
-  return { status: "insufficient_evidence", label: "Access unknown", canIngest: false };
+  return { status: "insufficient_evidence", label: "Access not listed", canIngest: false };
 }
 
 export function DiscoverPage() {
-  const { corpus, refreshCorpus } = useSession();
+  const { corpus, isAdvancedMode, refreshCorpus } = useSession();
 
   const [topic, setTopic] = useState("");
   const [limit, setLimit] = useState<number>(10);
@@ -56,11 +68,11 @@ export function DiscoverPage() {
   const [searchResult, setSearchResult] = useState<ResearchSearchResponse | null>(null);
   const [lastQuery, setLastQuery] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchError, setSearchError] = useState<FriendlyErrorInfo | null>(null);
 
   const [ingestingPaperId, setIngestingPaperId] = useState<string | null>(null);
   const [ingestResponse, setIngestResponse] = useState<CorpusIngestResponse | null>(null);
-  const [ingestError, setIngestError] = useState<string | null>(null);
+  const [ingestError, setIngestError] = useState<FriendlyErrorInfo | null>(null);
 
   const [expandedAbstracts, setExpandedAbstracts] = useState<Record<string, boolean>>({});
 
@@ -87,7 +99,7 @@ export function DiscoverPage() {
   const executeSearch = async (queryTopic: string, queryLimit: number) => {
     const trimmed = queryTopic.trim();
     if (trimmed.length < 3) {
-      setValidationError("Enter at least 3 characters to search OpenAlex.");
+      setValidationError("Please enter at least 3 characters to search for papers.");
       return;
     }
 
@@ -107,7 +119,7 @@ export function DiscoverPage() {
       setExpandedAbstracts({});
     } catch (err) {
       if (!mountedRef.current || controller.signal.aborted) return;
-      setSearchError(err instanceof Error ? err.message : "Failed to search OpenAlex.");
+      setSearchError(toFriendlyError(err, "We could not search for papers right now."));
     } finally {
       if (mountedRef.current && !controller.signal.aborted) {
         setSearching(false);
@@ -118,6 +130,12 @@ export function DiscoverPage() {
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     void executeSearch(topic, limit);
+  };
+
+  const handleExampleClick = (example: string) => {
+    setTopic(example);
+    setValidationError(null);
+    void executeSearch(example, limit);
   };
 
   const handleIngest = async (canonicalId: string, forceReindex: boolean) => {
@@ -137,7 +155,7 @@ export function DiscoverPage() {
       await refreshCorpus();
     } catch (err) {
       if (!mountedRef.current) return;
-      setIngestError(err instanceof Error ? err.message : "Failed to ingest paper.");
+      setIngestError(toFriendlyError(err, "Could not add this paper to your library."));
     } finally {
       if (mountedRef.current) {
         setIngestingPaperId(null);
@@ -157,18 +175,19 @@ export function DiscoverPage() {
       {/* Search panel */}
       <section className="rounded-2xl border border-border bg-surface p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="font-serif text-xl font-bold text-ink">Search Academic Literature</h2>
-            <p className="mt-1 text-sm text-ink-secondary">
-              Query OpenAlex metadata and ingest open-access PDFs directly into your vector corpus.
+          <div className="max-w-2xl">
+            <h2 className="font-serif text-xl font-bold text-ink">Find Research Papers</h2>
+            <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
+              Enter any research topic, question, or keyword to find published academic studies.
+              Papers with free PDFs can be added directly to your library.
             </p>
           </div>
           <Link
             to="/corpus"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink-secondary transition hover:border-indigo-brand/50 hover:text-indigo-brand"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink-secondary transition hover:border-indigo-brand/50 hover:text-indigo-brand focus-visible:ring-2 focus-visible:ring-indigo-brand/40 focus-visible:outline-none"
           >
-            <Database className="h-3.5 w-3.5" aria-hidden="true" />
-            Corpus ({corpus?.total_papers ?? 0})
+            <Library className="h-3.5 w-3.5" aria-hidden="true" />
+            My Library ({corpus?.total_papers ?? 0})
           </Link>
         </div>
 
@@ -190,9 +209,9 @@ export function DiscoverPage() {
                   setTopic(e.target.value);
                   if (validationError) setValidationError(null);
                 }}
-                placeholder="e.g., retrieval augmented generation hallucination verification"
+                placeholder="Type a topic, e.g. renewable energy storage or sleep and memory"
                 aria-invalid={Boolean(validationError)}
-                aria-describedby={validationError ? "discover-topic-error" : undefined}
+                aria-describedby={validationError ? "discover-topic-error" : "discover-topic-hint"}
                 className="w-full rounded-lg border border-border-strong bg-paper/40 py-2.5 pr-3.5 pl-10 text-sm text-ink placeholder:text-ink-muted focus:border-indigo-brand focus:bg-surface focus:ring-2 focus:ring-indigo-brand/15 focus:outline-none"
               />
             </div>
@@ -200,7 +219,7 @@ export function DiscoverPage() {
             <div className="flex items-center gap-2.5">
               <div>
                 <label htmlFor="discover-limit" className="sr-only">
-                  Maximum results
+                  Number of papers to show
                 </label>
                 <select
                   id="discover-limit"
@@ -210,7 +229,7 @@ export function DiscoverPage() {
                 >
                   {LIMIT_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>
-                      {opt} results
+                      Top {opt}
                     </option>
                   ))}
                 </select>
@@ -219,7 +238,7 @@ export function DiscoverPage() {
               <button
                 type="submit"
                 disabled={searching}
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-brand px-5 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-hover disabled:opacity-60"
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-brand px-5 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-hover focus-visible:ring-2 focus-visible:ring-indigo-brand/40 focus-visible:outline-none disabled:opacity-60"
               >
                 {searching ? (
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -231,18 +250,46 @@ export function DiscoverPage() {
             </div>
           </div>
 
-          {validationError && (
-            <p id="discover-topic-error" role="alert" className="text-xs font-medium text-conflict-text">
+          {validationError ? (
+            <p
+              id="discover-topic-error"
+              role="alert"
+              className="text-xs font-medium text-conflict-text"
+            >
               {validationError}
             </p>
+          ) : (
+            <div
+              id="discover-topic-hint"
+              className="flex flex-wrap items-center gap-2 text-xs text-ink-muted"
+            >
+              <span>Try an example:</span>
+              {EXAMPLE_TOPICS.map((example) => (
+                <button
+                  key={example}
+                  type="button"
+                  disabled={searching}
+                  onClick={() => handleExampleClick(example)}
+                  className="rounded-full border border-border bg-paper px-2.5 py-0.5 text-xs text-ink-secondary transition hover:border-indigo-brand/40 hover:text-indigo-brand focus-visible:ring-2 focus-visible:ring-indigo-brand/40 focus-visible:outline-none disabled:opacity-60"
+                >
+                  {example}
+                </button>
+              ))}
+            </div>
           )}
         </form>
       </section>
 
-      {/* Ingestion feedback */}
+      {/* Library update feedback */}
       {ingestError && (
-        <AlertBanner variant="error" title="Ingestion request failed">
-          {ingestError}
+        <AlertBanner variant="error" title={ingestError.title}>
+          <p>{ingestError.message}</p>
+          <p className="mt-1 text-xs opacity-90">{ingestError.nextStep}</p>
+          {isAdvancedMode && ingestError.technicalDetail && (
+            <p className="mt-1.5 font-mono text-[11px] opacity-85">
+              {ingestError.technicalDetail}
+            </p>
+          )}
         </AlertBanner>
       )}
 
@@ -253,9 +300,9 @@ export function DiscoverPage() {
           action={
             <Link
               to="/corpus"
-              className="rounded-md border border-border-strong bg-surface px-2.5 py-1 text-xs font-medium text-indigo-brand transition hover:bg-indigo-soft"
+              className="rounded-md border border-border-strong bg-surface px-2.5 py-1 text-xs font-medium text-indigo-brand transition hover:bg-indigo-soft focus-visible:ring-2 focus-visible:ring-indigo-brand/40 focus-visible:outline-none"
             >
-              View corpus
+              View in My Library
             </Link>
           }
         />
@@ -264,15 +311,19 @@ export function DiscoverPage() {
       {/* Search states */}
       {searching && (
         <LoadingCard
-          title="Searching OpenAlex..."
-          description={`Fetching up to ${limit} scholarly records for "${topic.trim()}".`}
+          title="Looking for published papers..."
+          description={`Finding up to ${limit} matching studies for "${topic.trim()}".`}
         />
       )}
 
       {!searching && searchError && (
         <ErrorCard
-          title="Search failed"
-          message={searchError}
+          title={searchError.title}
+          message={
+            isAdvancedMode && searchError.technicalDetail
+              ? `${searchError.message} ${searchError.nextStep} (${searchError.technicalDetail})`
+              : `${searchError.message} ${searchError.nextStep}`
+          }
           onRetry={() => void executeSearch(topic, limit)}
         />
       )}
@@ -280,8 +331,8 @@ export function DiscoverPage() {
       {!searching && !searchError && searchResult === null && (
         <EmptyState
           icon={BookOpen}
-          title="Search for research papers"
-          description="Enter a topic, method, or research question above to retrieve scholarly metadata and open-access availability from OpenAlex."
+          title="Start by searching a topic"
+          description="Type a subject you want to learn about — or click one of the example topics above — to browse relevant research papers."
         />
       )}
 
@@ -289,7 +340,7 @@ export function DiscoverPage() {
         <EmptyState
           icon={Search}
           title="No matching papers found"
-          description={`OpenAlex returned no results for "${lastQuery}". Try broader keywords or fewer constraints.`}
+          description={`We could not find papers matching "${lastQuery}". Try simpler keywords, fewer words, or a broader topic.`}
         />
       )}
 
@@ -300,17 +351,22 @@ export function DiscoverPage() {
             <p>
               Showing <span className="font-semibold text-ink">{papers.length}</span> of{" "}
               <span className="font-semibold text-ink">{totalResults.toLocaleString()}</span>{" "}
-              OpenAlex matches for{" "}
-              <span className="font-medium text-ink-secondary">&ldquo;{lastQuery}&rdquo;</span>
+              matching papers for{" "}
+              <span className="font-medium text-ink-secondary">&ldquo;{lastQuery}&rdquo;</span>.
+              {!isAdvancedMode && " Pick any free PDF below to add it to your library."}
             </p>
-            <span>Backend supports up to 25 results per query (no offset pagination).</span>
+            {isAdvancedMode && (
+              <span>OpenAlex search API supports up to 25 results per query (no offset paging).</span>
+            )}
           </div>
 
           <ul className="space-y-4">
             {papers.map((paper, index) => {
               const canonicalId = normalizeOpenAlexId(paper.id);
               const shortId = canonicalId ? formatShortPaperId(canonicalId) : null;
-              const indexedChunks = canonicalId ? indexedChunksByPaperId.get(canonicalId) : undefined;
+              const indexedChunks = canonicalId
+                ? indexedChunksByPaperId.get(canonicalId)
+                : undefined;
               const isIndexed = indexedChunks !== undefined;
               const access = getAccessBadge(paper);
               const cardKey = canonicalId ?? `${paper.title ?? "paper"}-${index}`;
@@ -332,8 +388,8 @@ export function DiscoverPage() {
                         <p className="mt-1 text-xs text-ink-muted">
                           {formatAuthors(paper.authors, 4)}
                           {" · "}
-                          {paper.publication_year ?? "Year not reported"}
-                          {shortId && (
+                          {paper.publication_year ?? "Year not listed"}
+                          {isAdvancedMode && shortId && (
                             <>
                               {" · "}
                               <span className="rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
@@ -349,9 +405,11 @@ export function DiscoverPage() {
                         {isIndexed && (
                           <StatusBadge
                             status="completed"
-                            label={`In corpus · ${indexedChunks} ${
-                              indexedChunks === 1 ? "chunk" : "chunks"
-                            }`}
+                            label={
+                              isAdvancedMode
+                                ? `In corpus · ${indexedChunks} chunks`
+                                : "In your library"
+                            }
                           />
                         )}
                       </div>
@@ -368,15 +426,15 @@ export function DiscoverPage() {
                           <button
                             type="button"
                             onClick={() => toggleAbstract(cardKey)}
-                            className="mt-1 text-xs font-medium text-indigo-brand hover:underline"
+                            className="mt-1 text-xs font-medium text-indigo-brand hover:underline focus-visible:ring-2 focus-visible:ring-indigo-brand/40 focus-visible:outline-none"
                           >
-                            {isExpanded ? "Show less" : "Read full abstract"}
+                            {isExpanded ? "Show less" : "Read full summary"}
                           </button>
                         )}
                       </div>
                     ) : (
                       <p className="mt-3 text-xs italic text-ink-muted">
-                        No abstract available in OpenAlex metadata.
+                        No summary is available for this paper.
                       </p>
                     )}
 
@@ -385,47 +443,49 @@ export function DiscoverPage() {
                         doi={paper.doi}
                         landingPageUrl={paper.landing_page_url}
                         pdfUrl={paper.pdf_url}
-                        pdfLabel="Open-access PDF"
+                        pdfLabel="Free PDF"
                       />
 
                       <div className="flex flex-wrap items-center gap-2">
                         {!canonicalId ? (
                           <span className="text-xs italic text-ink-muted">
-                            Missing valid OpenAlex ID
+                            {isAdvancedMode
+                              ? "Missing valid OpenAlex ID"
+                              : "Cannot be added automatically"}
                           </span>
                         ) : !access.canIngest ? (
                           <span className="text-xs italic text-ink-muted">
                             {paper.open_access === false
-                              ? "Cannot ingest non-OA paper"
-                              : "No PDF URL for ingestion"}
+                              ? "Not freely downloadable"
+                              : "No PDF link available"}
                           </span>
                         ) : isIndexed ? (
                           <button
                             type="button"
                             disabled={isAnyIngesting}
                             onClick={() => void handleIngest(canonicalId, true)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3.5 py-1.5 text-xs font-medium text-ink-secondary transition hover:border-indigo-brand/50 hover:text-indigo-brand disabled:opacity-60"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3.5 py-2 text-xs font-medium text-ink-secondary transition hover:border-indigo-brand/50 hover:text-indigo-brand focus-visible:ring-2 focus-visible:ring-indigo-brand/40 focus-visible:outline-none disabled:opacity-60"
                           >
                             {isThisIngesting ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                             ) : (
                               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                             )}
-                            {isThisIngesting ? "Re-indexing..." : "Re-index"}
+                            {isThisIngesting ? "Updating..." : "Update Paper"}
                           </button>
                         ) : (
                           <button
                             type="button"
                             disabled={isAnyIngesting || !canSubmitIngest}
                             onClick={() => void handleIngest(canonicalId, false)}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-brand px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-hover disabled:opacity-60"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-brand px-4 py-2 text-xs font-medium text-white transition hover:bg-indigo-hover focus-visible:ring-2 focus-visible:ring-indigo-brand/40 focus-visible:outline-none disabled:opacity-60"
                           >
                             {isThisIngesting ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                             ) : (
                               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                             )}
-                            {isThisIngesting ? "Ingesting..." : "Ingest paper"}
+                            {isThisIngesting ? "Adding..." : "Add to My Research Library"}
                           </button>
                         )}
                       </div>
@@ -438,21 +498,27 @@ export function DiscoverPage() {
         </section>
       )}
 
-      <AlertBanner variant="caveat" title="Source validation & ingestion safety">
-        Ingestion sends only the validated OpenAlex work identifier (never a client-supplied
-        URL). The backend resolves authoritative metadata and PDF URLs directly from OpenAlex
-        before downloading, extracting, chunking, and embedding.
+      <AlertBanner
+        variant="caveat"
+        title={isAdvancedMode ? "Source validation & ingestion safety" : "About free papers"}
+      >
+        {isAdvancedMode ? (
+          "Ingestion sends only the validated OpenAlex work identifier (never a client-supplied URL). The backend resolves authoritative metadata and PDF URLs directly from OpenAlex before downloading, extracting, chunking, and embedding."
+        ) : (
+          "Only papers with a publicly accessible PDF can be added automatically. For other papers, use the source or DOI link to read them on the publisher's site."
+        )}
         {ingestingPaperId && (
           <p className="mt-1.5 flex items-center gap-1.5 font-medium text-indigo-brand">
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-            Ingestion in progress for {formatShortPaperId(ingestingPaperId)}. Controls are locked
-            to prevent duplicate requests.
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            {isAdvancedMode
+              ? `Ingestion in progress for ${formatShortPaperId(ingestingPaperId)}. Controls are locked to prevent duplicate requests.`
+              : "Adding this paper to your library. Please wait a moment..."}
           </p>
         )}
         {ingestResponse && ingestResponse.ingested_count > 0 && !ingestingPaperId && (
           <p className="mt-1.5 flex items-center gap-1.5 font-medium text-teal-verified">
             <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-            Corpus index refreshed automatically.
+            Your library has been updated.
           </p>
         )}
       </AlertBanner>
