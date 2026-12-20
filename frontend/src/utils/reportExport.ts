@@ -1,0 +1,147 @@
+import type { WorkflowResponse } from "../types/api";
+import { formatAuthors } from "./format";
+
+export function buildMarkdownReport(report: WorkflowResponse): string {
+  const lines: string[] = [];
+
+  lines.push(`# ResearchPilot Report: ${report.question}`);
+  lines.push("");
+  lines.push(`- **Status:** ${report.status}`);
+  if (report.failed_stage) {
+    lines.push(`- **Stopped / failed stage:** ${report.failed_stage}`);
+  }
+  lines.push(`- **Selected papers:** ${report.selected_papers.length}`);
+  lines.push(`- **Added to library:** ${report.ingested_papers.length}`);
+  lines.push(`- **Scope reminder:** ${report.corpus_caveat}`);
+  lines.push("");
+
+  if (report.synthesis) {
+    lines.push("## Summary");
+    lines.push("");
+    lines.push(report.synthesis.answer);
+    lines.push("");
+    if (report.synthesis.uncertainty_note) {
+      lines.push(`> **Uncertainty note:** ${report.synthesis.uncertainty_note}`);
+      lines.push("");
+    }
+  }
+
+  if (report.selected_papers.length > 0 || report.ingested_papers.length > 0) {
+    lines.push("## Papers Reviewed");
+    lines.push("");
+    const papers =
+      report.ingested_papers.length > 0 ? report.ingested_papers : report.selected_papers;
+    for (const paper of papers) {
+      const year = paper.publication_year ? ` (${paper.publication_year})` : "";
+      const link = paper.doi || paper.landing_page_url || paper.pdf_url || "";
+      lines.push(
+        `- **${paper.title || "Untitled paper"}**${year} — ${formatAuthors(paper.authors, 4)}${
+          link ? ` — ${link}` : ""
+        }`,
+      );
+    }
+    lines.push("");
+  }
+
+  if (report.verification && report.verification.claims.length > 0) {
+    lines.push("## Checked Claims");
+    lines.push("");
+    lines.push(`Overall assessment: **${report.verification.overall_status}**`);
+    lines.push("");
+    for (const [idx, claim] of report.verification.claims.entries()) {
+      lines.push(`### ${idx + 1}. ${claim.claim_text}`);
+      lines.push(`- **Status:** ${claim.support_status}`);
+      lines.push(
+        `- **Evidence strength (heuristic only):** ${claim.confidence_level} (${claim.evidence_strength_score.toFixed(2)})`,
+      );
+      if (claim.interpretation_note) {
+        lines.push(`- **Note:** ${claim.interpretation_note}`);
+      }
+      if (claim.uncertainty_note) {
+        lines.push(`- **Uncertainty:** ${claim.uncertainty_note}`);
+      }
+      lines.push("");
+    }
+  }
+
+  if (report.contradictions && report.contradictions.contradictions.length > 0) {
+    lines.push("## Differing Research Findings");
+    lines.push("");
+    for (const [idx, pair] of report.contradictions.contradictions.entries()) {
+      lines.push(`### Comparison ${idx + 1} (${pair.conflict_type})`);
+      lines.push(pair.explanation);
+      lines.push("");
+      lines.push(`- **Paper A (${pair.side_a.paper_title || "Untitled"}, p. ${pair.side_a.page_number}):** ${pair.side_a.finding}`);
+      lines.push(`- **Paper B (${pair.side_b.paper_title || "Untitled"}, p. ${pair.side_b.page_number}):** ${pair.side_b.finding}`);
+      if (pair.comparability_note) {
+        lines.push(`- **Comparability note:** ${pair.comparability_note}`);
+      }
+      lines.push("");
+    }
+  }
+
+  if (report.research_gaps) {
+    lines.push("## Limitations & Possible Research Gaps");
+    lines.push("");
+    lines.push(`> **Scope reminder:** ${report.research_gaps.corpus_scope_caveat}`);
+    lines.push("");
+
+    if (report.research_gaps.extracted_limitations.length > 0) {
+      lines.push("### Author-Stated Limitations & Future Work");
+      lines.push("");
+      for (const lim of report.research_gaps.extracted_limitations) {
+        lines.push(
+          `- **[${lim.limitation_type}]** ${lim.statement} (${lim.paper_title || "Untitled"}, p. ${lim.page_number})`,
+        );
+      }
+      lines.push("");
+    }
+
+    if (report.research_gaps.candidate_gaps.length > 0) {
+      lines.push("### Candidate Research Gaps (Within Your Library)");
+      lines.push("");
+      for (const gap of report.research_gaps.candidate_gaps) {
+        lines.push(`#### ${gap.title}`);
+        lines.push(`- **Origin:** ${gap.origin} | **Support:** ${gap.evidence_support_level}`);
+        lines.push(`- ${gap.description}`);
+        lines.push(`- **Rationale:** ${gap.rationale}`);
+        lines.push("");
+      }
+    }
+  }
+
+  if (report.synthesis && report.synthesis.citations.length > 0) {
+    lines.push("## Sources & Checked Quotes");
+    lines.push("");
+    for (const c of report.synthesis.citations) {
+      const year = c.publication_year ? ` (${c.publication_year})` : "";
+      const verified = c.excerpt_verified ? "Verified quote" : "Quote not confirmed";
+      lines.push(
+        `- **${c.paper_title || "Untitled paper"}**${year}, p. ${c.page_number} — ${verified}`,
+      );
+      if (c.excerpt) {
+        lines.push(`  > "${c.excerpt}"`);
+      }
+    }
+    lines.push("");
+  }
+
+  lines.push("---");
+  lines.push(
+    "_Generated by ResearchPilot. Evidence strength scores are deterministic heuristics, not calibrated scientific probabilities. Reports are saved locally in your browser._",
+  );
+
+  return lines.join("\n");
+}
+
+export function triggerFileDownload(content: string, filename: string, mimeType: string): void {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
