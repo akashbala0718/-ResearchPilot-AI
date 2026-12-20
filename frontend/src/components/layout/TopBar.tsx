@@ -8,14 +8,26 @@ interface TopBarProps {
   onOpenMobileMenu: () => void;
 }
 
+const SERVICE_BADGE: Record<string, { dot: string; simple: string; advanced: string }> = {
+  online: { dot: "bg-supported-text", simple: "Ready", advanced: "API online" },
+  offline: { dot: "bg-conflict-text", simple: "Unavailable", advanced: "API offline" },
+  checking: {
+    dot: "bg-partial-text animate-pulse",
+    simple: "Checking...",
+    advanced: "Checking API",
+  },
+};
+
 export function TopBar({ onOpenMobileMenu }: TopBarProps) {
   const { pathname } = useLocation();
-  const { corpus, refreshHealth, refreshCorpus } = useSession();
+  const { backendStatus, corpus, isAdvancedMode, refreshHealth, refreshCorpus } = useSession();
   const [refreshing, setRefreshing] = useState(false);
 
   const currentItem =
     NAV_ITEMS.find((item) => (item.to === "/" ? pathname === "/" : pathname.startsWith(item.to))) ??
     NAV_ITEMS[0];
+
+  const serviceInfo = SERVICE_BADGE[backendStatus] ?? SERVICE_BADGE.checking;
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -33,7 +45,7 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
           type="button"
           onClick={onOpenMobileMenu}
           aria-label="Open navigation menu"
-          className="rounded-lg border border-border bg-surface p-2 text-ink-secondary transition hover:bg-surface-subtle hover:text-ink lg:hidden"
+          className="rounded-lg border border-border bg-surface p-2 text-ink-secondary transition hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-indigo-brand/40 focus-visible:outline-none lg:hidden"
         >
           <Menu className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -47,7 +59,21 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
-        {corpus?.llm_model && (
+        <span
+          className="hidden items-center gap-1.5 rounded-full border border-border bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-secondary sm:inline-flex"
+          title={
+            backendStatus === "online"
+              ? "Research service is ready"
+              : backendStatus === "offline"
+                ? "Research service could not be reached"
+                : "Checking research service status"
+          }
+        >
+          <span className={`h-1.5 w-1.5 rounded-full ${serviceInfo.dot}`} aria-hidden="true" />
+          {isAdvancedMode ? serviceInfo.advanced : serviceInfo.simple}
+        </span>
+
+        {isAdvancedMode && corpus?.llm_model && (
           <span
             className="hidden rounded-full border border-border bg-surface px-2.5 py-1 font-mono text-[11px] text-ink-secondary md:inline-flex"
             title="Active LLM model reported by backend"
@@ -55,7 +81,7 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
             LLM: {corpus.llm_model}
           </span>
         )}
-        {corpus?.embedding_model && (
+        {isAdvancedMode && corpus?.embedding_model && (
           <span
             className="hidden rounded-full border border-border bg-surface px-2.5 py-1 font-mono text-[11px] text-ink-secondary xl:inline-flex"
             title="Active embedding model stored in corpus"
@@ -69,8 +95,12 @@ export function TopBar({ onOpenMobileMenu }: TopBarProps) {
           type="button"
           onClick={() => void handleRefresh()}
           disabled={refreshing}
-          title="Refresh backend status and indexed corpus summary"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-ink-secondary transition hover:border-border-strong hover:text-ink disabled:opacity-60"
+          title={
+            isAdvancedMode
+              ? "Refresh backend status and indexed corpus summary"
+              : "Refresh service status and library summary"
+          }
+          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium text-ink-secondary transition hover:border-border-strong hover:text-ink focus-visible:ring-2 focus-visible:ring-indigo-brand/40 focus-visible:outline-none disabled:opacity-60"
         >
           <RefreshCw
             className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-indigo-brand" : ""}`}

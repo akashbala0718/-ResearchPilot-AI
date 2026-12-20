@@ -17,7 +17,27 @@ import type {
 } from "../types/api";
 
 const HISTORY_STORAGE_KEY = "researchpilot_investigation_history_v1";
+const RESEARCH_MODE_STORAGE_KEY = "researchpilot_mode_v1";
 const MAX_HISTORY_ITEMS = 12;
+
+export type ResearchMode = "simple" | "advanced";
+
+function loadResearchMode(): ResearchMode {
+  try {
+    const raw = window.localStorage.getItem(RESEARCH_MODE_STORAGE_KEY);
+    return raw === "advanced" ? "advanced" : "simple";
+  } catch {
+    return "simple";
+  }
+}
+
+function persistResearchMode(mode: ResearchMode): void {
+  try {
+    window.localStorage.setItem(RESEARCH_MODE_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage quota or private-mode failures gracefully.
+  }
+}
 
 function loadHistory(): InvestigationHistoryEntry[] {
   try {
@@ -45,6 +65,9 @@ function isAbortError(err: unknown, signal?: AbortSignal): boolean {
 }
 
 interface SessionContextValue {
+  researchMode: ResearchMode;
+  setResearchMode: (mode: ResearchMode) => void;
+  isAdvancedMode: boolean;
   backendStatus: BackendStatus;
   corpus: CorpusPapersResponse | null;
   corpusLoading: boolean;
@@ -65,6 +88,7 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const mountedRef = useRef(true);
+  const [researchMode, setResearchModeState] = useState<ResearchMode>(() => loadResearchMode());
   const [backendStatus, setBackendStatus] = useState<BackendStatus>("checking");
   const [corpus, setCorpus] = useState<CorpusPapersResponse | null>(null);
   const [corpusLoading, setCorpusLoading] = useState<boolean>(true);
@@ -175,8 +199,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const setResearchMode = useCallback((mode: ResearchMode) => {
+    setResearchModeState(mode);
+    persistResearchMode(mode);
+  }, []);
+
   const value = useMemo<SessionContextValue>(
     () => ({
+      researchMode,
+      setResearchMode,
+      isAdvancedMode: researchMode === "advanced",
       backendStatus,
       corpus,
       corpusLoading,
@@ -193,6 +225,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       clearHistory,
     }),
     [
+      researchMode,
+      setResearchMode,
       backendStatus,
       corpus,
       corpusLoading,

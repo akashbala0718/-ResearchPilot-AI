@@ -1,6 +1,9 @@
+import { useEffect, useRef } from "react";
 import { Compass, X } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { useSession } from "../../context/SessionContext";
+import { useFocusTrap } from "../../utils/useFocusTrap";
+import { ResearchModeToggle } from "../common/ResearchModeToggle";
 import { NAV_GROUPS, NAV_ITEMS } from "./navItems";
 
 interface SidebarProps {
@@ -8,18 +11,25 @@ interface SidebarProps {
   onCloseMobile: () => void;
 }
 
-const STATUS_DOT: Record<string, { dot: string; label: string }> = {
+const SIMPLE_STATUS: Record<string, { dot: string; label: string }> = {
+  online: { dot: "bg-supported-text", label: "Ready" },
+  offline: { dot: "bg-conflict-text", label: "Service unavailable" },
+  checking: { dot: "bg-partial-text animate-pulse", label: "Checking status" },
+};
+
+const ADVANCED_STATUS: Record<string, { dot: string; label: string }> = {
   online: { dot: "bg-supported-text", label: "Backend online" },
   offline: { dot: "bg-conflict-text", label: "Backend offline" },
   checking: { dot: "bg-partial-text animate-pulse", label: "Checking backend" },
 };
 
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
-  const { backendStatus, corpus, corpusLoading } = useSession();
-  const statusInfo = STATUS_DOT[backendStatus] ?? STATUS_DOT.checking;
+  const { backendStatus, corpus, corpusLoading, isAdvancedMode } = useSession();
+  const statusMap = isAdvancedMode ? ADVANCED_STATUS : SIMPLE_STATUS;
+  const statusInfo = statusMap[backendStatus] ?? statusMap.checking;
 
   return (
-    <div className="flex h-full flex-col bg-surface border-r border-border">
+    <div className="flex h-full flex-col border-r border-border bg-surface">
       {/* Brand header */}
       <div className="border-b border-border px-5 py-5">
         <div className="flex items-center gap-2.5">
@@ -31,7 +41,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
               ResearchPilot
             </p>
             <p className="truncate text-[11px] font-medium text-ink-muted">
-              Evidence Workbench
+              {isAdvancedMode ? "Evidence Workbench" : "Research Companion"}
             </p>
           </div>
         </div>
@@ -40,15 +50,17 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         </p>
       </div>
 
-      {/* Navigation groups */}
-      <nav aria-label="Main navigation" className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+      {/* Goal-based navigation */}
+      <nav aria-label="Main navigation" className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
         {NAV_GROUPS.map((group) => {
           const items = NAV_ITEMS.filter((item) => item.group === group);
           return (
             <div key={group}>
-              <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-widest text-ink-muted">
-                {group}
-              </p>
+              {group !== "Home" && (
+                <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-widest text-ink-muted">
+                  {group}
+                </p>
+              )}
               <ul className="space-y-0.5">
                 {items.map((item) => {
                   const Icon = item.icon;
@@ -59,7 +71,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                         end={item.to === "/"}
                         onClick={onNavigate}
                         className={({ isActive }) =>
-                          `flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition ${
+                          `flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition focus-visible:ring-2 focus-visible:ring-indigo-brand/40 focus-visible:outline-none ${
                             isActive
                               ? "bg-indigo-soft text-indigo-brand"
                               : "text-ink-secondary hover:bg-surface-subtle hover:text-ink"
@@ -87,27 +99,33 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         })}
       </nav>
 
-      {/* Footer status panel */}
-      <div className="border-t border-border bg-paper/70 px-4 py-3.5 text-xs">
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-2 font-medium text-ink-secondary">
-            <span className={`h-2 w-2 rounded-full ${statusInfo.dot}`} aria-hidden="true" />
-            {statusInfo.label}
-          </span>
-        </div>
+      {/* Mode toggle & quiet status panel */}
+      <div className="space-y-3.5 border-t border-border bg-paper/70 px-4 py-3.5 text-xs">
+        <ResearchModeToggle />
 
-        <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-border/80 pt-2.5">
-          <div>
-            <p className="text-[10px] uppercase tracking-wider text-ink-muted">Papers</p>
-            <p className="mt-0.5 font-mono text-sm font-semibold text-ink">
-              {corpusLoading && !corpus ? "—" : (corpus?.total_papers ?? 0)}
-            </p>
+        <div className="border-t border-border/80 pt-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 font-medium text-ink-secondary">
+              <span className={`h-2 w-2 rounded-full ${statusInfo.dot}`} aria-hidden="true" />
+              {statusInfo.label}
+            </span>
           </div>
-          <div>
-            <p className="text-[10px] uppercase tracking-wider text-ink-muted">Chunks</p>
-            <p className="mt-0.5 font-mono text-sm font-semibold text-ink">
-              {corpusLoading && !corpus ? "—" : (corpus?.total_chunks ?? 0)}
-            </p>
+
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
+            <div>
+              <p className="text-[10px] uppercase tracking-wider text-ink-muted">Papers</p>
+              <p className="mt-0.5 font-mono text-sm font-semibold text-ink">
+                {corpusLoading && !corpus ? "—" : (corpus?.total_papers ?? 0)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] uppercase tracking-wider text-ink-muted">
+                {isAdvancedMode ? "Chunks" : "Passages"}
+              </p>
+              <p className="mt-0.5 font-mono text-sm font-semibold text-ink">
+                {corpusLoading && !corpus ? "—" : (corpus?.total_chunks ?? 0)}
+              </p>
+            </div>
           </div>
         </div>
       </div>
@@ -116,6 +134,35 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
+  const mobileDrawerRef = useRef<HTMLElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const shouldRestoreFocusRef = useRef(true);
+
+  useEffect(() => {
+    if (mobileOpen) {
+      shouldRestoreFocusRef.current = true;
+    }
+  }, [mobileOpen]);
+
+  useFocusTrap({
+    active: mobileOpen,
+    containerRef: mobileDrawerRef,
+    onEscape: onCloseMobile,
+    initialFocusRef: closeButtonRef,
+    restoreFocusRef: shouldRestoreFocusRef,
+  });
+
+  const handleMobileNavigate = () => {
+    shouldRestoreFocusRef.current = false;
+    onCloseMobile();
+    window.setTimeout(() => {
+      const target = document.getElementById("main-content");
+      if (target) {
+        target.focus();
+      }
+    }, 0);
+  };
+
   return (
     <>
       {/* Desktop persistent sidebar */}
@@ -125,22 +172,32 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
 
       {/* Mobile slide-over drawer */}
       {mobileOpen && (
-        <div className="no-print fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true">
+        <div
+          className="no-print fixed inset-0 z-50 flex lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+        >
           <div
             className="fixed inset-0 bg-ink/35 backdrop-blur-[1px]"
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <aside className="relative flex w-64 max-w-[85vw] flex-col shadow-xl">
+          <aside
+            ref={mobileDrawerRef}
+            tabIndex={-1}
+            className="relative flex w-72 max-w-[85vw] flex-col shadow-xl focus:outline-none"
+          >
             <button
+              ref={closeButtonRef}
               type="button"
               onClick={onCloseMobile}
               aria-label="Close navigation menu"
-              className="absolute top-3.5 right-3.5 z-10 rounded-lg border border-border bg-surface p-1 text-ink-muted transition hover:bg-surface-subtle hover:text-ink"
+              className="absolute top-3.5 right-3.5 z-10 rounded-lg border border-border bg-surface p-1 text-ink-muted transition hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-indigo-brand/40 focus-visible:outline-none"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
-            <SidebarContent onNavigate={onCloseMobile} />
+            <SidebarContent onNavigate={handleMobileNavigate} />
           </aside>
         </div>
       )}

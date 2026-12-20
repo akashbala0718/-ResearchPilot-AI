@@ -1,5 +1,7 @@
-import { BookOpen, ExternalLink, FileText, Quote } from "lucide-react";
-import { formatAuthors, formatScore, formatShortPaperId, safeExternalUrl } from "../../utils/format";
+import { Quote } from "lucide-react";
+import { useSession } from "../../context/SessionContext";
+import { formatAuthors, formatScore, formatShortPaperId } from "../../utils/format";
+import { PaperLinks } from "../common/PaperLinks";
 import { StatusBadge } from "../common/StatusBadge";
 
 interface CitationCardProps {
@@ -35,11 +37,7 @@ export function CitationCard({
   onInspect,
   className = "",
 }: CitationCardProps) {
-  const safeDoi = safeExternalUrl(
-    doi ? (doi.startsWith("http") ? doi : `https://doi.org/${doi.replace(/^doi:\s*/i, "")}`) : null,
-  );
-  const safeLanding = safeExternalUrl(landingPageUrl);
-  const safePdf = safeExternalUrl(pdfUrl);
+  const { isAdvancedMode } = useSession();
 
   return (
     <article
@@ -60,7 +58,7 @@ export function CitationCard({
         {excerptVerified !== undefined && (
           <StatusBadge
             status={excerptVerified ? "verified" : "unverified"}
-            label={excerptVerified ? "Verified Quote" : "Unverified Quote"}
+            label={excerptVerified ? "Verified quote" : "Quote not confirmed"}
           />
         )}
       </div>
@@ -76,60 +74,34 @@ export function CitationCard({
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
-            {chunkId}
-          </span>
-          {retrievalScore !== undefined && (
-            <span
-              className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-ink-muted"
-              title="Cosine similarity is a retrieval relevance signal only, not proof of factual support."
-            >
-              sim {formatScore(retrievalScore)} (retrieval signal)
-            </span>
-          )}
+          <PaperLinks
+            doi={doi}
+            landingPageUrl={landingPageUrl}
+            pdfUrl={pdfUrl}
+          />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 text-xs">
-          {safeDoi && (
-            <a
-              href={safeDoi}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 font-medium text-indigo-brand hover:underline"
-            >
-              <ExternalLink className="h-3 w-3" aria-hidden="true" />
-              DOI
-            </a>
+        <div className="flex flex-wrap items-center gap-2">
+          {isAdvancedMode && (
+            <span className="rounded bg-surface-subtle px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
+              {chunkId}
+            </span>
           )}
-          {safeLanding && (
-            <a
-              href={safeLanding}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 font-medium text-indigo-brand hover:underline"
+          {isAdvancedMode && retrievalScore !== undefined && (
+            <span
+              className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] text-ink-muted"
+              title="Cosine similarity is a search-matching signal only — not proof of factual support."
             >
-              <BookOpen className="h-3 w-3" aria-hidden="true" />
-              Source
-            </a>
-          )}
-          {safePdf && (
-            <a
-              href={safePdf}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 font-medium text-indigo-brand hover:underline"
-            >
-              <FileText className="h-3 w-3" aria-hidden="true" />
-              PDF
-            </a>
+              match {formatScore(retrievalScore)} (retrieval signal)
+            </span>
           )}
           {onInspect && (
             <button
               type="button"
               onClick={onInspect}
-              className="no-print rounded-md border border-border-strong bg-surface px-2 py-0.5 text-xs font-medium text-ink-secondary transition hover:border-indigo-brand/50 hover:text-indigo-brand"
+              className="no-print rounded-md border border-border-strong bg-surface px-2.5 py-1 text-xs font-medium text-ink-secondary transition hover:border-indigo-brand/50 hover:text-indigo-brand focus-visible:ring-2 focus-visible:ring-indigo-brand/40 focus-visible:outline-none"
             >
-              Inspect chunk
+              Read passage
             </button>
           )}
         </div>

@@ -1,7 +1,10 @@
-import { useEffect } from "react";
-import { BookOpen, ExternalLink, FileText, X } from "lucide-react";
-import { formatAuthors, formatScore, formatShortPaperId, safeExternalUrl } from "../../utils/format";
+import { useRef } from "react";
+import { X } from "lucide-react";
+import { useSession } from "../../context/SessionContext";
+import { formatAuthors, formatScore, formatShortPaperId } from "../../utils/format";
+import { useFocusTrap } from "../../utils/useFocusTrap";
 import { AlertBanner } from "../common/AlertBanner";
+import { PaperLinks } from "../common/PaperLinks";
 import { StatusBadge } from "../common/StatusBadge";
 
 export interface EvidenceDrawerItem {
@@ -26,26 +29,18 @@ interface EvidenceDrawerProps {
 }
 
 export function EvidenceDrawer({ item, onClose }: EvidenceDrawerProps) {
-  useEffect(() => {
-    if (!item) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [item, onClose]);
+  const { isAdvancedMode } = useSession();
+  const drawerRef = useRef<HTMLElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  useFocusTrap({
+    active: item !== null,
+    containerRef: drawerRef,
+    onEscape: onClose,
+    initialFocusRef: closeButtonRef,
+  });
 
   if (!item) return null;
-
-  const safeDoi = safeExternalUrl(
-    item.doi
-      ? item.doi.startsWith("http")
-        ? item.doi
-        : `https://doi.org/${item.doi.replace(/^doi:\s*/i, "")}`
-      : null,
-  );
-  const safeLanding = safeExternalUrl(item.landingPageUrl);
-  const safePdf = safeExternalUrl(item.pdfUrl);
 
   return (
     <div
@@ -59,11 +54,15 @@ export function EvidenceDrawer({ item, onClose }: EvidenceDrawerProps) {
         onClick={onClose}
         aria-hidden="true"
       />
-      <aside className="relative flex h-full w-full max-w-xl flex-col border-l border-border bg-surface shadow-xl">
+      <aside
+        ref={drawerRef}
+        tabIndex={-1}
+        className="relative flex h-full w-full max-w-xl flex-col border-l border-border bg-surface shadow-xl focus:outline-none"
+      >
         <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
           <div className="min-w-0">
             <p className="text-xs font-medium uppercase tracking-wider text-ink-muted">
-              Retrieved Evidence Passage
+              Original Paper Passage
             </p>
             <h2
               id="evidence-drawer-title"
@@ -78,56 +77,27 @@ export function EvidenceDrawer({ item, onClose }: EvidenceDrawerProps) {
             </p>
           </div>
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
-            aria-label="Close evidence drawer"
-            className="rounded-lg border border-border p-1.5 text-ink-muted transition hover:bg-surface-subtle hover:text-ink"
+            aria-label="Close passage view"
+            className="rounded-lg border border-border p-1.5 text-ink-muted transition hover:bg-surface-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-indigo-brand/40 focus-visible:outline-none"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
-          <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-paper p-3.5 text-xs">
-            <div>
-              <p className="text-ink-muted">Chunk ID</p>
-              <p className="mt-0.5 break-all font-mono text-ink">{item.chunkId}</p>
-            </div>
-            <div>
-              <p className="text-ink-muted">Paper ID</p>
-              <p className="mt-0.5 break-all font-mono text-ink">
-                {formatShortPaperId(item.paperId)}
-              </p>
-            </div>
-            <div>
-              <p className="text-ink-muted">Page Number</p>
-              <p className="mt-0.5 font-medium text-ink">Page {item.pageNumber}</p>
-            </div>
-            {item.score !== undefined && (
-              <div>
-                <p className="text-ink-muted">Cosine Similarity</p>
-                <p className="mt-0.5 font-mono font-medium text-ink">{formatScore(item.score)}</p>
-              </div>
-            )}
-          </div>
-
-          {item.score !== undefined && (
-            <AlertBanner variant="caveat" title="Retrieval signal only">
-              Cosine similarity ({formatScore(item.score)}) measures embedding proximity for
-              retrieval only — it is not proof of factual support or scientific probability.
-            </AlertBanner>
-          )}
-
           {item.excerpt && (
             <div>
               <div className="mb-2 flex items-center justify-between gap-2">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                  Supporting Quotation
+                  Quoted Excerpt
                 </h3>
                 {item.excerptVerified !== undefined && (
                   <StatusBadge
                     status={item.excerptVerified ? "verified" : "unverified"}
-                    label={item.excerptVerified ? "Verified Quote" : "Unverified Quote"}
+                    label={item.excerptVerified ? "Verified quote" : "Quote not confirmed"}
                   />
                 )}
               </div>
@@ -139,50 +109,63 @@ export function EvidenceDrawer({ item, onClose }: EvidenceDrawerProps) {
 
           <div>
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-muted">
-              Full Indexed Chunk Text
+              Full Passage From Page {item.pageNumber}
             </h3>
             <div className="rounded-xl border border-border bg-paper p-4 font-serif text-sm leading-7 whitespace-pre-wrap text-ink-secondary">
               {item.text}
             </div>
           </div>
 
-          {(safeDoi || safeLanding || safePdf) && (
-            <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4 text-xs">
-              {safeDoi && (
-                <a
-                  href={safeDoi}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 py-1.5 font-medium text-indigo-brand transition hover:bg-indigo-soft"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  Open DOI
-                </a>
-              )}
-              {safeLanding && (
-                <a
-                  href={safeLanding}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 py-1.5 font-medium text-indigo-brand transition hover:bg-indigo-soft"
-                >
-                  <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                  Source Record
-                </a>
-              )}
-              {safePdf && (
-                <a
-                  href={safePdf}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 py-1.5 font-medium text-indigo-brand transition hover:bg-indigo-soft"
-                >
-                  <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                  Open PDF
-                </a>
+          {isAdvancedMode && (
+            <div className="space-y-3 border-t border-border pt-4">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                Technical Passage Details
+              </h3>
+              <div className="grid grid-cols-2 gap-3 rounded-xl border border-border bg-paper p-3.5 text-xs">
+                <div>
+                  <p className="text-ink-muted">Passage (Chunk) ID</p>
+                  <p className="mt-0.5 break-all font-mono text-ink">{item.chunkId}</p>
+                </div>
+                <div>
+                  <p className="text-ink-muted">Paper ID</p>
+                  <p className="mt-0.5 break-all font-mono text-ink">
+                    {formatShortPaperId(item.paperId)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-ink-muted">Page Number</p>
+                  <p className="mt-0.5 font-medium text-ink">Page {item.pageNumber}</p>
+                </div>
+                {item.score !== undefined && (
+                  <div>
+                    <p className="text-ink-muted">Similarity (Retrieval Signal)</p>
+                    <p className="mt-0.5 font-mono font-medium text-ink">
+                      {formatScore(item.score)}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {item.score !== undefined && (
+                <AlertBanner variant="caveat" title="Retrieval signal only">
+                  Cosine similarity ({formatScore(item.score)}) measures how closely this passage
+                  matched your search — it is not factual confidence or proof of scientific support.
+                </AlertBanner>
               )}
             </div>
           )}
+
+          <div className="border-t border-border pt-4">
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-muted">
+              Original Paper Links
+            </h3>
+            <PaperLinks
+              doi={item.doi}
+              landingPageUrl={item.landingPageUrl}
+              pdfUrl={item.pdfUrl}
+              pdfLabel="Open PDF"
+            />
+          </div>
         </div>
       </aside>
     </div>

@@ -13,7 +13,11 @@ export function AppShell() {
       <div className="flex min-h-screen flex-col lg:pl-64 print-full-width">
         <TopBar onOpenMobileMenu={() => setMobileMenuOpen(true)} />
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8 print-full-width">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 focus:outline-none sm:px-6 lg:px-8 print-full-width"
+        >
           <Outlet />
         </main>
       </div>

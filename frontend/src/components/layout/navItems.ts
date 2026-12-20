@@ -1,15 +1,22 @@
 import {
   BookOpen,
   Compass,
-  Database,
   FileText,
   GitCompareArrows,
-  LayoutDashboard,
+  Home,
+  Library,
   Lightbulb,
   MessageSquareQuote,
   ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
+
+export type NavGroup =
+  | "Home"
+  | "Explore a Topic"
+  | "Understand Research"
+  | "Check Research"
+  | "Discover New Ideas";
 
 export interface NavItem {
   to: string;
@@ -17,87 +24,88 @@ export interface NavItem {
   pageTitle: string;
   subtitle: string;
   icon: LucideIcon;
-  group: "Overview" | "Corpus" | "Evidence Analysis" | "Synthesis";
+  group: NavGroup;
 }
 
 export const NAV_ITEMS: NavItem[] = [
   {
     to: "/",
-    label: "Dashboard",
-    pageTitle: "Research Workspace",
-    subtitle: "System readiness, indexed corpus summary, and local investigation history",
-    icon: LayoutDashboard,
-    group: "Overview",
-  },
-  {
-    to: "/discover",
-    label: "Discover Papers",
-    pageTitle: "Academic Paper Discovery",
-    subtitle: "Search OpenAlex metadata and select open-access papers for indexing",
-    icon: BookOpen,
-    group: "Corpus",
-  },
-  {
-    to: "/corpus",
-    label: "Corpus Manager",
-    pageTitle: "Research Corpus",
-    subtitle: "Inspect, ingest, re-index, and remove papers stored in the vector index",
-    icon: Database,
-    group: "Corpus",
-  },
-  {
-    to: "/ask",
-    label: "RAG Assistant",
-    pageTitle: "Evidence-Grounded Q&A",
-    subtitle: "Ask questions over indexed passages with verified citation provenance",
-    icon: MessageSquareQuote,
-    group: "Evidence Analysis",
-  },
-  {
-    to: "/verify",
-    label: "Verify Claims",
-    pageTitle: "Claim Verification",
-    subtitle: "Audit atomic claims against retrieved passages and study contexts",
-    icon: ShieldCheck,
-    group: "Evidence Analysis",
-  },
-  {
-    to: "/contradictions",
-    label: "Contradictions",
-    pageTitle: "Cross-Paper Contradictions",
-    subtitle: "Compare findings across distinct papers and check experimental comparability",
-    icon: GitCompareArrows,
-    group: "Evidence Analysis",
-  },
-  {
-    to: "/gaps",
-    label: "Research Gaps",
-    pageTitle: "Research Gap Identification",
-    subtitle: "Review author-stated limitations and corpus-scoped candidate research gaps",
-    icon: Lightbulb,
-    group: "Evidence Analysis",
+    label: "Home",
+    pageTitle: "ResearchPilot",
+    subtitle: "Your starting point for finding, understanding, and checking research papers",
+    icon: Home,
+    group: "Home",
   },
   {
     to: "/investigate",
-    label: "Investigate",
-    pageTitle: "Autonomous Investigation",
-    subtitle: "Run the 8-stage investigation, verification, and synthesis workflow",
+    label: "Research a Topic",
+    pageTitle: "Research a Topic",
+    subtitle: "Explore a topic from finding papers to checked findings and a summary report",
     icon: Compass,
-    group: "Synthesis",
+    group: "Explore a Topic",
+  },
+  {
+    to: "/discover",
+    label: "Find Research Papers",
+    pageTitle: "Find Research Papers",
+    subtitle: "Search published studies and add open-access papers to your library",
+    icon: BookOpen,
+    group: "Explore a Topic",
+  },
+  {
+    to: "/corpus",
+    label: "My Research Library",
+    pageTitle: "My Research Library",
+    subtitle: "Manage the papers and evidence passages saved in your library",
+    icon: Library,
+    group: "Explore a Topic",
+  },
+  {
+    to: "/ask",
+    label: "Ask Questions About Papers",
+    pageTitle: "Ask Questions About Papers",
+    subtitle: "Get answers backed by quotes and page references from your library",
+    icon: MessageSquareQuote,
+    group: "Understand Research",
+  },
+  {
+    to: "/verify",
+    label: "Check a Claim",
+    pageTitle: "Check a Claim",
+    subtitle: "See whether papers in your library support, complicate, or disagree with a statement",
+    icon: ShieldCheck,
+    group: "Check Research",
+  },
+  {
+    to: "/contradictions",
+    label: "Compare Research Findings",
+    pageTitle: "Compare Research Findings",
+    subtitle: "Spot where studies agree, disagree, or test different conditions",
+    icon: GitCompareArrows,
+    group: "Check Research",
+  },
+  {
+    to: "/gaps",
+    label: "Find Unanswered Questions",
+    pageTitle: "Find Unanswered Questions",
+    subtitle: "Explore stated limitations and possible gaps within your saved papers",
+    icon: Lightbulb,
+    group: "Discover New Ideas",
   },
   {
     to: "/report",
-    label: "Report",
-    pageTitle: "Structured Research Report",
-    subtitle: "Inspect traceable investigation findings with Markdown, JSON, and print export",
+    label: "Saved Reports",
+    pageTitle: "Saved Reports",
+    subtitle: "Review, print, or save summaries from your past topic investigations",
     icon: FileText,
-    group: "Synthesis",
+    group: "Discover New Ideas",
   },
 ];
 
-export const NAV_GROUPS: Array<NavItem["group"]> = [
-  "Overview",
-  "Corpus",
-  "Evidence Analysis",
-  "Synthesis",
+export const NAV_GROUPS: NavGroup[] = [
+  "Home",
+  "Explore a Topic",
+  "Understand Research",
+  "Check Research",
+  "Discover New Ideas",
 ];
